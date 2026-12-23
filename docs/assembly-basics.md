@@ -53,3 +53,4 @@ VS Code itself does not execute assembly — it uses system tools.
 nasm -f elf32 program.asm -o program.o
 ld -m elf_i386 program.o -o program
 ./program
+```

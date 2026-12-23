@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  x86-32:
+    name: Build, test and ELF check (x86-32)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm
+
+      - name: Show toolchain
+        run: |
+          uname -srm
+          nasm -v
+          ld --version | head -n 1
+          make --version | head -n 1
+
+      # The programs are i386 ELF executables run natively, which needs the
+      # kernel's IA-32 compatibility support. If it is missing, fail loudly:
+      # tests are never skipped and no emulator is substituted.
+      - name: Verify the runner can execute 32-bit ELF binaries
+        run: |
+          make build/workbench/exit
+          file build/workbench/exit
+          if build/workbench/exit; then
+            echo "32-bit (i386) ELF execution: supported"
+          else
+            status=$?
+            echo "::error::This runner cannot execute 32-bit (i386) ELF binaries (exit status $status)."
+            exit 1
+          fi
+
+      - name: Build
+        run: make -j"$(nproc)" all
+
+      - name: Regression tests
+        run: make test
+
+      - name: ELF verification
+        run: make elfcheck
+
+      - name: Rebuild from clean
+        run: |
+          make clean
+          make -j"$(nproc)" all
