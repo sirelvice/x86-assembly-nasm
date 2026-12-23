@@ -22,8 +22,9 @@ trap 'rm -f "$out"' EXIT
 failed=0
 for bin in "$@"; do
     name=${bin##*/}
-    # The subshell keeps bash's own "Segmentation fault" notice off stderr.
-    ( timeout "$TIMEOUT" "$bin" </dev/null >"$out" 2>&1 ) 2>/dev/null
+    # The subshell keeps bash's own "Segmentation fault" notice off stderr;
+    # the trailing `exit` stops bash from exec'ing timeout in its place.
+    ( timeout "$TIMEOUT" "$bin" </dev/null >"$out" 2>&1; exit $? ) 2>/dev/null
     rc=$?
     passed=$(grep -c '^ok - ' "$out")
     bad=$(grep -c '^not ok - ' "$out")
