@@ -4,8 +4,8 @@
 
 - `programs/`: small focused i386 programs (listed below)
 - `programs64/`: x86-64 programs (listed below)
-- `tools/`: standalone x86-64 utilities; currently `hexdump`, see
-  [hexdump.md](hexdump.md)
+- `tools/`: standalone x86-64 utilities: `hexdump` (see
+  [hexdump.md](hexdump.md)) and `elfinspect` (see [elfinspect.md](elfinspect.md))
 - `lib/x86/`: the `libasm32` library: memory and string routines, checked
   arithmetic, line input, integer parsing and formatting, and error
   reporting. See [library.md](library.md).
