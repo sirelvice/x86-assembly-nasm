@@ -33,7 +33,7 @@ finishes with a rebuild from clean.
 | Assemble-time variants | programs with built-in values reassembled with `-D` boundary values | `variant` in `tests/cases/` |
 | Library unit tests | results, error statuses, untouched outputs on failure, guard bytes and guard pages around buffers | `tests/lib/`, `tests/lib64/` |
 | ABI checks | every library call is wrapped: callee-saved registers hold canaries, the stack pointer is unchanged, the direction flag is clear, and on x86-64 `RSP` is 16-byte aligned at each call | `harness.inc` (`CCALL`) |
-| Fault injection | `ld --wrap` test doubles: partial reads and writes, EINTR, chosen errors (`test_io`); failing `lseek` (hexdump); short and failing `pread` (elfinspect); writes to `/dev/full` | `tests/lib64/test_io.asm`, `tests/tools/` |
+| Fault injection | `ld --wrap` test doubles: partial reads and writes, EINTR, chosen errors (`test_io`); failing `lseek` and EOF followed by more data (hexdump); short and failing `pread` (elfinspect); writes to `/dev/full` and to closed pipes | `tests/lib64/test_io.asm`, `tests/tools/` |
 | Reference implementations | Python implementations of each tool's documented output, written independently of the assembly and compared byte for byte | `tests/tools/*/reference.py` |
 | External cross-check | elfinspect's header fields, program headers and section headers against GNU `readelf -W` | `tests/tools/elfinspect/readelf_check.py` |
 | Mutation testing | seeded malformed ELF files from 8 base files; any crash, signal, timeout or difference from the reference fails | `tests/tools/elfinspect/mutate.py` |
@@ -41,7 +41,7 @@ finishes with a rebuild from clean.
 
 ## Counts
 
-The figures below come from the CI run on `main` at commit `42c4ea7`. They
+The figures below come from the CI run for pull request #8 at commit `3216a8f`. They
 use different units and are not added together.
 
 **Program and tool tests** (`tests/run.sh`). A case is one `t` line; a run
@@ -51,8 +51,9 @@ is one case in one input mode. The runner reports runs.
 | --- | --- | --- |
 | i386 programs (`make progtest`) | 155 | 365 |
 | x86-64 programs (`make progtest64`) | 48 | 77 |
-| hexdump (`make tooltest`) | 86 | 94 |
-| elfinspect (`make tooltest`) | 230 | 230 |
+| hexdump (`make tooltest`) | 100 | 108 |
+| elfinspect (`make tooltest`) | 236 | 236 |
+| test infrastructure (`make tooltest`) | 4 | 4 |
 
 **Library unit tests** (`tests/run-lib.sh`). Each test program prints one
 line per check. The figures are individual checks (assertions), ABI checks
@@ -67,14 +68,34 @@ included, across 10 test programs; they are not independent test cases.
 
 - the readelf cross-check compares 18 well-formed files;
 - the mutation suite checks 1600 mutants (200 from each of 8 base files,
-  seed 20261223).
+  seed 20261223);
+- the retention case runs a nested mutation suite against a deliberately
+  wrong binary and checks the kept fixture.
 
 The elfinspect cases also use 146 fixture files: 144 written by
 `make_fixtures.py` plus two stripped copies.
 
 **ELF checks** (`make elfcheck`): 20 executables, the 18 example programs
-(13 i386, 5 x86-64) and the 2 tools, of which 5 are also sampled at run
-time.
+(13 i386, 5 x86-64) and the 2 tools. 5 were sampled at run time; the
+other 15 exited before sampling and are reported as not sampled, so their
+runtime mappings were not checked.
+
+**Test infrastructure** (`tests/tools/harness.sh`): one case runs the
+runner on 18 nested runs (missing, unreadable, directory, failing generator,
+empty and missing expected-output fixtures, each in three modes); one on 7
+expected-output fixtures (FIFOs, a directory, missing, unreadable, valid and
+empty) under a 3 s limit; one on 12 nested runs, repeated with SIGPIPE
+default and ignored (a fixture deleted after validation, also one named
+"Broken pipe", normal input with a final line without a newline, and a
+program that stops reading after one byte, in pipe and paced modes), which
+also checks that no producer survives; and one runs `make elfcheck`'s checks on
+7 purpose-built binaries (normal exits 0, 126, 127 and 141, SIGPIPE, not
+executable, and one that blocks and is sampled). Where privileges let the
+"unreadable" fixture be opened, that case is expected to run normally.
+
+**Archive membership** (`tests/build/archive-members.sh`): 4 checks that
+`libasm64.a` matches its sources initially and after a source is added,
+renamed and removed.
 
 ## Limits of the verification
 
@@ -91,5 +112,6 @@ time.
 - The ELF checks cover memory permissions and static linking only. They are
   not a security assessment.
 - Passing tests show agreement with the documented behaviour on the cases
-  tested; they do not prove the absence of defects. The code and tests have
-  not yet had an independent technical review.
+  tested; they do not prove the absence of defects. An independent review
+  found the defects corrected in Phase 6 (see `CHANGELOG.md`); that review
+  does not establish that none remain.

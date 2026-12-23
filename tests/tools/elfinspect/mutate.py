@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Seeded mutation testing for elfinspect.
 
-    mutate.py BIN WORKDIR SEED COUNT FILE...
+    mutate.py BIN WORKDIR KEEPDIR SEED COUNT FILE...
 
 For each FILE, writes COUNT mutants (random byte changes, header and table
 fields set to boundary values, truncations), runs BIN on each with a random
 option set and a timeout, and compares stdout, stderr and exit status with
 reference.inspect(). The same SEED always produces the same mutants.
 
-A crash, any signal, a timeout or any difference is a failure: the mutant is
-kept in WORKDIR and described on stderr. Prints "N mutants checked" and
+A crash, any signal, a timeout or any difference is a failure. Each failing
+mutant is copied to KEEPDIR, which should outlive the test run, with a .txt
+file beside it that gives the seed, base file, mutant number, option, the
+commands that reproduce the result, and the expected and actual results.
+KEEPDIR is created only when a mutant fails. Prints "N mutants checked" and
 exits 0 only if every mutant passed.
 """
 
 import os
 import random
+import shutil
 import subprocess
 import sys
 
@@ -83,13 +87,35 @@ def mutate(rng, data):
     return bytes(d)
 
 
+def retain(keep, target, seed, base, n, option, problem, expected, run):
+    """Copies a failing mutant to KEEP with a description; returns its path."""
+    os.makedirs(keep, exist_ok=True)
+    name = "seed%d-%s-%d" % (seed, os.path.basename(base), n)
+    kept = os.path.abspath(os.path.join(keep, name + ".elf"))
+    shutil.copyfile(target, kept)
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(kept[:-4] + ".txt", "w") as fh:
+        fh.write("problem:  %s\n" % problem)
+        fh.write("seed:     %d (mutant %d of %s)\n" % (seed, n, base))
+        fh.write("option:   %s\n" % option)
+        fh.write("reproduce:\n  %s %s %s\n" % (sys.argv[1], option, kept))
+        fh.write("  python3 %s/reference.py %s %s\n" % (here, option, kept))
+        fh.write("expected (exit %d):\n%s%s" % (expected[2], expected[0],
+                                                expected[1]))
+        if run is not None:
+            fh.write("actual (exit %d):\n%s%s" % (
+                run.returncode, run.stdout.decode(errors="replace"),
+                run.stderr.decode(errors="replace")))
+    return kept
+
+
 def main():
-    binary, work, seed, count = sys.argv[1], sys.argv[2], int(sys.argv[3]), \
-        int(sys.argv[4])
+    binary, work, keep = sys.argv[1:4]
+    seed, count = int(sys.argv[4]), int(sys.argv[5])
     os.makedirs(work, exist_ok=True)
     rng = random.Random(seed)
     checked = failed = 0
-    for path in sys.argv[5:]:
+    for path in sys.argv[6:]:
         with open(path, "rb") as fh:
             base = fh.read()
         for n in range(count):
@@ -99,7 +125,7 @@ def main():
             with open(target, "wb") as fh:
                 fh.write(data)
             exp_out, exp_err, exp_rc = reference.inspect(data, want)
-            problem = None
+            problem, run = None, None
             try:
                 run = subprocess.run([binary, option, target],
                                      capture_output=True, timeout=TIMEOUT)
@@ -118,11 +144,10 @@ def main():
             checked += 1
             if problem:
                 failed += 1
-                keep = os.path.join(work, "failed-%s-%d" % (
-                    os.path.basename(path), n))
-                os.replace(target, keep)
-                sys.stderr.write("mutant %d of %s (%s %s): %s\n" % (
-                    n, path, option, keep, problem))
+                kept = retain(keep, target, seed, path, n, option, problem,
+                              (exp_out, exp_err, exp_rc), run)
+                sys.stderr.write("mutant %d of %s (%s): %s; kept as %s\n" % (
+                    n, path, option, problem, kept))
     if failed:
         sys.stderr.write("%d of %d mutants failed (seed %d)\n" % (
             failed, checked, seed))

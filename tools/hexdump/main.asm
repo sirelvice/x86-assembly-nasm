@@ -80,6 +80,8 @@ section .data
     length      dq -1           ; bytes still to display; -1 = no limit
     fd          dq -1
     owned       dq 0            ; 1 if fd must be closed
+    start_given dq 0            ; 1 if -s was given, even as -s 0
+    at_eof      dq 0            ; 1 once a read returned end of file
 
 section .bss
     start       resq 1          ; OFFSET
@@ -184,6 +186,7 @@ _start:
     test rax, rax
     js   .range_s               ; lseek offsets are signed: at most 2^63 - 1
     mov  [start], rax
+    mov  qword [start_given], 1
     jmp  .next_arg
 .bad_s:
     cmp  edx, ASM64_PARSE_RANGE
@@ -399,10 +402,13 @@ open_input:
     mov  rdx, rax
     jmp  io_error
 
-; skip_to_offset: position the input at OFFSET. A seekable input is moved
-; with lseek; a pipe or terminal (ESPIPE) is read and discarded up to
-; OFFSET in CHUNK-sized pieces, stopping early at end of input. Either way
-; the rows are labelled from OFFSET on.
+; skip_to_offset: position the input at OFFSET when -s was given, even as
+; -s 0, so an inherited descriptor that is not at its start is moved to the
+; absolute offset. A seekable input is moved with lseek; a pipe or terminal
+; (ESPIPE) is read and discarded up to OFFSET in CHUNK-sized pieces, stopping
+; early at end of input, which is then remembered so that nothing more is
+; read. Either way the rows are labelled from OFFSET on. Without -s the input
+; is read from where it is, and offsets count from there.
 ;
 ; A regular file returns EINVAL for lseek(SEEK_SET) when OFFSET is beyond
 ; the largest size its file system allows. That offset is past the end of
@@ -414,8 +420,8 @@ skip_to_offset:
     push rbx
     mov  rax, [start]
     mov  [position], rax
-    test rax, rax
-    jz   .done
+    cmp  qword [start_given], 0
+    je   .done                  ; no -s: start where the input is
     mov  rdi, [fd]
     mov  rsi, rax
     mov  edx, ASM64_SEEK_SET
@@ -440,9 +446,12 @@ skip_to_offset:
     call asm64_read
     test rax, rax
     js   read_failed
-    jz   .done                  ; input ended before OFFSET
+    jz   .ended                 ; input ended before OFFSET
     sub  rbx, rax
     jmp  .discard
+.ended:
+    mov  qword [at_eof], 1      ; dump must not read again
+    jmp  .done
 .done:
     pop  rbx
     ret
@@ -474,6 +483,8 @@ dump:
     push r12
     push r13                    ; three pushes: aligned
 .read_more:
+    cmp  qword [at_eof], 0
+    jne  .finish                ; never read again after end of file
     mov  rdx, [length]
     test rdx, rdx
     jz   .finish

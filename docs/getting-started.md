@@ -166,7 +166,10 @@ $ printf 'ABC' | build/tools/hexdump -
 ```
 
 Offsets stay positions in the input, so with `-s 7` the first row is
-labelled `00000007`. The full reference is in [hexdump.md](hexdump.md).
+labelled `00000007`. Without `-s`, input redirected from a file whose
+position was already moved is read from that position, and offsets count
+from there; `-s 0` always starts at the beginning of a file. The full
+reference is in [hexdump.md](hexdump.md).
 
 ## 6. Inspect programs with elfinspect
 
@@ -421,6 +424,7 @@ each suite checks is explained in [testing.md](testing.md).
 | `hexdump` shows a different format or options | That is the system's `hexdump`. Run `build/tools/hexdump`. |
 | `No such file or directory` for `build/...` | Build first with `make`, and run commands from the repository root. |
 | `unable to open include file 'asm64.inc'` | Pass the include directory: `nasm -I include/ ...`. |
+| Exit status 141 after `build/tools/hexdump FILE \| head` | Normal. `head` exited, and the next write raised SIGPIPE, which ends the tool (128 + 13). The output `head` printed is complete. |
 | `undefined reference to 'asm64_...'` from `ld` | Add `build/lib/libasm64.a` (or `libasm32.a`) after your object file. |
 | `python3: command not found` during `make test` | Install Python 3; the tool tests use it. |
 

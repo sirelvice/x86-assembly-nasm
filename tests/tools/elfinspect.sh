@@ -18,7 +18,12 @@ mkdir -p "$F" "$X"
 
 # ---- fixtures
 # Bases: programs from this repository, library objects, and shared objects
-# linked here from a small position-independent source.
+# linked here from a small position-independent source. The first four are
+# prerequisites of `make tooltest` (ELF_FIXTURE_INPUTS in the Makefile).
+for f in "$BUILD/programs/calculator/main" "$BUILD/programs64/args/main" \
+         "$BUILD/lib/x86/io.o" "$BUILD/lib/x86_64/io.o"; do
+    [ -f "$f" ] || { echo "missing fixture input $f (see ELF_FIXTURE_INPUTS in the Makefile)" >&2; exit 2; }
+done
 for bits in 32 64; do
     ${NASM:-nasm} -f elf$bits -o "$EI_FIX/shared$bits.o" "$EI_DIR/shared.asm" ||
         { echo "cannot assemble $EI_DIR/shared.asm" >&2; exit 2; }
@@ -146,10 +151,16 @@ cd "$F" && exec python3 "$PWD/$EI_DIR/readelf_check.py" "$BUILD/tools/elfinspect
     exec32-exec-stack exec64-wx exec64-no-gnu-stack exec64-no-sections \
     exec32-ext-shnum exec64-ext-shstrndx exec64-ext-phnum "$BUILD/tools/elfinspect"
 WRAP
+# Failing mutants are kept under $ARTIFACTS/elfinspect-mutation, which
+# outlives the runner's $WORK. Stale ones from an earlier run are removed when
+# this case runs, not when the file is sourced, so a filtered run that skips
+# the case keeps earlier evidence.
 cat >"$EI_FIX/mutate" <<WRAP
 #!/bin/sh
+rm -rf "\$ARTIFACTS/elfinspect-mutation"
 cd "$F" && exec python3 "$PWD/$EI_DIR/mutate.py" "$BUILD/tools/elfinspect" \
-    "$EI_FIX/mutants" 20261223 200 exec32 exec64 obj32 obj64 so32 so64 tiny32 tiny64
+    "\$WORK/mutants" "\$ARTIFACTS/elfinspect-mutation" \
+    20261223 200 exec32 exec64 obj32 obj64 so32 so64 tiny32 tiny64
 WRAP
 chmod +x "$EI_FIX/readelf-check" "$EI_FIX/mutate"
 current_label=tools/elfinspect-readelf current_bin=$EI_FIX/readelf-check current_build_error=
@@ -158,3 +169,93 @@ current_label=tools/elfinspect-mutation current_bin=$EI_FIX/mutate current_build
 TIMEOUT_SAVED=$TIMEOUT TIMEOUT=300
 t seeded-1600 --out '1600 mutants checked\n'
 TIMEOUT=$TIMEOUT_SAVED
+
+# Failure retention: a deliberately wrong elfinspect (it appends a line to its
+# output) makes mutate.py fail inside a nested runner. After that runner has
+# exited and deleted its own $WORK, the failing mutant and its description
+# must remain, and the recorded commands must reproduce the difference.
+cat >"$EI_FIX/wrong-elfinspect" <<WRAP
+#!/bin/sh
+"$BUILD/tools/elfinspect" "\$@"
+status=\$?
+echo "extra line"
+exit \$status
+WRAP
+cat >"$EI_FIX/nested-mutate" <<WRAP
+#!/bin/sh
+cd "$F" && exec python3 "$PWD/$EI_DIR/mutate.py" "$EI_FIX/wrong-elfinspect" \
+    "\$WORK/mutants" "\$ARTIFACTS/elfinspect-mutation" 7 1 tiny64
+WRAP
+cat >"$EI_FIX/nested-cases.sh" <<CASES
+current_label=nested current_bin=$EI_FIX/nested-mutate current_build_error=
+t fails --out '1 mutants checked\\n'
+CASES
+cat >"$EI_FIX/retention-check" <<WRAP
+#!/bin/sh
+A="$EI_FIX/nested-artifacts"
+rm -rf "\$A"
+if TEST_CASES="$EI_FIX/nested-cases.sh" TEST_ARTIFACTS="\$A" \
+       "$PWD/tests/run.sh" "$BUILD" >/dev/null 2>&1; then
+    echo "the nested run did not fail"; exit 1
+fi
+set -- "\$A"/elfinspect-mutation/*.elf
+[ -f "\$1" ] || { echo "no mutant was retained"; exit 1; }
+echo "retained mutants: \$#"
+grep -q '^reproduce:' "\${1%.elf}.txt" && echo "description: present"
+opt=\$(sed -n 's/^option: *//p' "\${1%.elf}.txt")
+python3 "$PWD/$EI_DIR/reference.py" \$opt "\$1" >"\$A/reference" 2>&1
+"$EI_FIX/wrong-elfinspect" \$opt "\$1" >"\$A/wrong" 2>&1
+"$BUILD/tools/elfinspect" \$opt "\$1" >"\$A/real" 2>&1
+cmp -s "\$A/reference" "\$A/wrong" || echo "wrong binary: differs from the reference"
+cmp -s "\$A/reference" "\$A/real" && echo "real binary: matches the reference"
+WRAP
+chmod +x "$EI_FIX/wrong-elfinspect" "$EI_FIX/nested-mutate" "$EI_FIX/retention-check"
+current_label=tools/elfinspect-mutation current_bin=$EI_FIX/retention-check current_build_error=
+t failing-mutant-is-retained --out 'retained mutants: 1\ndescription: present\nwrong binary: differs from the reference\nreal binary: matches the reference\n'
+
+# A relative TEST_ARTIFACTS is relative to the directory the runner was
+# started from, not the repository root it changes to.
+mkdir -p "$EI_FIX/caller"
+cat >"$EI_FIX/retention-relative" <<WRAP
+#!/bin/sh
+cd "$EI_FIX/caller" || exit 2
+rm -rf rel-artifacts
+TEST_CASES="$EI_FIX/nested-cases.sh" TEST_ARTIFACTS=rel-artifacts \
+    "$PWD/tests/run.sh" "$BUILD" >/dev/null 2>&1
+set -- rel-artifacts/elfinspect-mutation/*.elf
+[ -f "\$1" ] && echo "retained under the calling directory: \$#"
+WRAP
+# A filtered run that does not run the mutation case keeps earlier evidence.
+cat >"$EI_FIX/retention-filtered" <<WRAP
+#!/bin/sh
+A="$EI_FIX/filtered-artifacts"
+rm -rf "\$A"
+mkdir -p "\$A/elfinspect-mutation"
+echo evidence >"\$A/elfinspect-mutation/earlier.txt"
+TEST_CASES="$PWD/tests/tools/elfinspect.sh" TEST_ARTIFACTS="\$A" \
+    "$PWD/tests/run.sh" "$BUILD" tools/elfinspect/help >"$EI_FIX/filtered-log" 2>&1
+echo "filtered run status \$?"
+cat "\$A/elfinspect-mutation/earlier.txt"
+WRAP
+chmod +x "$EI_FIX/retention-relative" "$EI_FIX/retention-filtered"
+current_label=tools/elfinspect-mutation current_bin=$EI_FIX/retention-relative current_build_error=
+t relative-artifacts-path --out 'retained under the calling directory: 1\n'
+current_label=tools/elfinspect-mutation current_bin=$EI_FIX/retention-filtered current_build_error=
+t filtered-run-keeps-evidence --out 'filtered run status 0\nevidence\n'
+
+# ---- SIGPIPE (tests/tools/pipe_status.py), as for hexdump
+for mode in open closed ignored; do
+    cat >"$EI_FIX/pipe-$mode" <<WRAP
+#!/bin/sh
+exec python3 "$PWD/tests/tools/pipe_status.py" $mode "$BUILD/tools/elfinspect" "\$@"
+WRAP
+    chmod +x "$EI_FIX/pipe-$mode"
+done
+{ cat "$X/exec64.-a.out"; echo 'exit 0'; } >"$EI_FIX/expected-pipe-open"
+current_label=tools/elfinspect-pipe current_bin=$EI_FIX/pipe-open current_build_error=
+t open-pipe --arg "$F/exec64" --out-file "$EI_FIX/expected-pipe-open"
+current_label=tools/elfinspect-pipe current_bin=$EI_FIX/pipe-closed current_build_error=
+t closed-pipe --arg "$F/exec64" --out 'signal SIGPIPE (shell status 141)\n'
+current_label=tools/elfinspect-pipe current_bin=$EI_FIX/pipe-ignored current_build_error=
+t closed-pipe-sigpipe-ignored --arg "$F/exec64" --out 'exit 3\n' \
+  --err 'error: write failed: broken pipe\n'

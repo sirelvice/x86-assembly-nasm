@@ -51,6 +51,12 @@ jobs:
             exit 1
           fi
 
+      # Run first, before `make all`, so that any file the tool tests use but
+      # tooltest does not declare as a prerequisite is missing and the step
+      # fails. (Only build/workbench/exit exists yet, which they do not use.)
+      - name: Tool tests from a clean tree (hexdump, elfinspect)
+        run: make -j"$(nproc)" tooltest
+
       - name: Build
         run: make -j"$(nproc)" all
 
@@ -66,11 +72,21 @@ jobs:
       - name: Library unit tests (x86-64)
         run: make -j"$(nproc)" libtest64
 
-      - name: Tool tests (hexdump, elfinspect)
-        run: make tooltest
-
       - name: ELF verification
         run: make elfcheck
+
+      - name: Archive membership after library sources change
+        run: tests/build/archive-members.sh
+
+      # Failing fuzz inputs and their descriptions (tests/run.sh $ARTIFACTS).
+      # Must run before the clean rebuild, which deletes build/.
+      - name: Upload test failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-failure-artifacts
+          path: build/test-artifacts/
+          if-no-files-found: ignore
 
       - name: Rebuild from clean
         run: |

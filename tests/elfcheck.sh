@@ -14,11 +14,15 @@
 #   - a PT_GNU_STACK header is present and is not executable
 #   - no PT_LOAD segment is both writable and executable
 #
-# Runtime check (/proc/PID/maps), where possible: the program is started with
-# stdin connected to an open FIFO, so a program that reads stdin blocks and its
-# live mappings can be sampled. No mapping may be both writable and executable,
-# and [stack] must not be executable. Programs that exit before sampling (they
-# never read stdin) are reported as "not sampled"; that is not a failure.
+# Runtime check (/proc/PID/maps), where possible: tests/runtime_sample.py
+# starts the program with stdin connected to an open pipe, so a program that
+# reads stdin blocks and its live mappings can be sampled. No mapping may be both writable and executable,
+# and [stack] must not be executable. A program that exits normally before
+# sampling (it never reads stdin), or whose mappings cannot be read, is
+# reported as "not sampled", whatever its exit status: no runtime check was
+# made, and that is not a failure. A program that cannot be executed (execve
+# fails) or is terminated by a signal before sampling fails. The sampler uses
+# the actual termination information, not shell exit statuses.
 #
 # These checks cover memory-permission hygiene only. They are not a
 # comprehensive security assessment.
@@ -33,6 +37,8 @@ fi
 export LC_ALL=C
 failed=0
 sampled=0
+unsampled=0
+HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -44,25 +50,33 @@ segment_flags() {
 }
 
 runtime_check() {
-    local bin=$1 pid maps fifo=$WORK/stdin
-    rm -f "$fifo"
-    mkfifo "$fifo"
-    exec 3<>"$fifo"              # read-write open: never blocks
-    # The child must not inherit fd 3, or it would hold a write end itself
-    # and never see EOF.
-    "$bin" <"$fifo" >/dev/null 2>&1 3>&- &
-    pid=$!
-    sleep 0.3
-    maps=
-    if [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$(readlink -f "$bin")" ]; then
-        maps=$(cat "/proc/$pid/maps" 2>/dev/null)
-    fi
-    exec 3>&-                    # EOF for the program
-    wait "$pid" 2>/dev/null
-    if [ -z "$maps" ]; then
-        echo "     runtime: not sampled (exited before sampling)"
-        return 0
-    fi
+    local bin=$1 state rest maps
+    # The helper reports how the process actually ended (normal exit, signal,
+    # failed execve) instead of a shell status, which cannot tell exit(141)
+    # from SIGPIPE or exit(127) from a missing file.
+    python3 "$HERE/runtime_sample.py" "$bin" >"$WORK/sample" 2>&1
+    read -r state rest <"$WORK/sample"
+    case $state in
+    exec-failed)
+        echo "     runtime: FAIL could not be executed ($rest)"
+        return 1 ;;
+    signal)
+        echo "     runtime: FAIL terminated by signal $rest before sampling"
+        return 1 ;;
+    exited)
+        echo "     runtime: not sampled (exited normally with status $rest before sampling; mappings not checked)"
+        unsampled=$((unsampled + 1))
+        return 0 ;;
+    running-unreadable)
+        echo "     runtime: not sampled (running, but its /proc maps were not readable; mappings not checked)"
+        unsampled=$((unsampled + 1))
+        return 0 ;;
+    running) ;;
+    *)
+        echo "     runtime: FAIL sampler error: $(head -c 200 "$WORK/sample")"
+        return 1 ;;
+    esac
+    maps=$(tail -n +2 "$WORK/sample")
     sampled=$((sampled + 1))
     local wx stack
     wx=$(printf '%s\n' "$maps" | awk '$2 ~ /w/ && $2 ~ /x/')
@@ -135,5 +149,5 @@ for bin in "$@"; do
 done
 
 echo
-echo "$checked binaries checked, $sampled sampled at runtime, $failed failed"
+echo "$checked binaries checked, $sampled sampled at runtime, $unsampled not sampled, $failed failed"
 [ "$failed" -eq 0 ]

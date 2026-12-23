@@ -19,7 +19,7 @@ hexdump --help
 | Option | Meaning |
 | --- | --- |
 | `-w WIDTH` | bytes per row, from 1 to 64; default 16 |
-| `-s OFFSET` | start at byte `OFFSET` of the input; default 0 |
+| `-s OFFSET` | start at absolute byte `OFFSET` of the input; default: where the input is |
 | `-n LENGTH` | display at most `LENGTH` bytes; default: to the end |
 | `--` | end of options: the next argument is the file, even if it starts with `-` |
 | `--help` | print the help text on stdout and exit with status 0 |
@@ -66,9 +66,16 @@ the same on every run.
   and output is written through a 64 KiB buffer. All buffers are static, so
   memory use does not depend on the input size. The tests run it with the
   address space limited to 4 MiB.
-- **Offsets:** with `-s`, a seekable input (a regular file, including one
-  redirected to stdin) is positioned with `lseek`. A pipe or terminal is read
-  and discarded up to the offset in 64 KiB chunks.
+- **Offsets:** with `-s`, even `-s 0`, a seekable input (a regular file,
+  including one redirected to stdin) is positioned at that absolute offset
+  with `lseek`, wherever an inherited standard input descriptor was. A pipe
+  or terminal is read and discarded up to the offset in 64 KiB chunks.
+  Without `-s`, the input is read from its current position: a file named on
+  the command line starts at byte 0, but standard input inherited at another
+  position starts there, and the offsets shown count from that point, not
+  from the start of the file.
+- **End of input:** once a read reports end of file, `hexdump` does not read
+  again. This matters on a terminal, where more input can follow Ctrl-D.
 - **Past the end:** if the input ends before `OFFSET`, nothing is shown and
   the final line is `OFFSET`. This holds for files, pipes and offsets beyond
   the largest file size the file system supports. `lseek` reports such an
@@ -88,7 +95,8 @@ the same on every run.
 | --- | --- |
 | 0 | success, or `--help` |
 | 1 | invalid command line |
-| 3 | open, seek, read, write or close failure |
+| 3 | open, seek, read, write or close failure reported by a system call |
+| 141 (shell) | killed by SIGPIPE (see below) |
 
 Errors are one line on stderr, for example:
 
@@ -110,6 +118,14 @@ error: write failed: no space left on device
 After a read error, the rows already formatted are written before the error
 is reported. After a write error, buffered output is discarded.
 
+**SIGPIPE.** Status 3 covers failures that a system call reports. Signals
+keep their default actions. Writing to a pipe whose reader has exited, as in
+`hexdump big.bin | head -1`, raises SIGPIPE, which terminates `hexdump`
+without a message; shells report this as status 141 (128 + 13). If the
+process that starts `hexdump` ignores SIGPIPE, the tool inherits that, the
+write fails with EPIPE instead, and it reports
+`error: write failed: broken pipe` with status 3.
+
 ## Examples
 
 ```bash
@@ -129,8 +145,18 @@ independent Python implementation of the format above. It also checks
 stdout, stderr and exit status for invalid arguments and file errors, and
 runs inputs from files and pipes. Other cases use a sparse 5 GiB file for
 offsets past 4 GiB, `/dev/full` for write errors, and a 4 MiB address-space
-limit for the fixed-memory behaviour. The tests need `python3`, `truncate`
-and `dd`.
+limit for the fixed-memory behaviour. The sparse file is passed to the tool
+directly, never copied, and a check confirms that the tool's standard input
+is the fixture itself; the reference implementation seeks or discards in
+64 KiB chunks and is itself run under a 100 MiB address-space limit.
+
+Further cases cover `-s` on an inherited standard input moved to byte 10
+(absolute with `-s`, including `-s 0`, and relative without it), output to
+a working pipe, to a closed pipe and to a closed pipe with SIGPIPE ignored,
+and two `ld --wrap` test doubles: an `lseek` that fails with EINVAL, and an
+`asm64_read` whose standard input reports end of file and then has more
+data, which must never be read. The tests need `python3`, `truncate` and
+`dd`.
 
 ## Limitations
 

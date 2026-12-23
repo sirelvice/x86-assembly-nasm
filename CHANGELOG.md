@@ -6,6 +6,52 @@ yet.
 
 ## Unreleased
 
+### Independent review corrections (Phase 6)
+
+- P6-001: `make tooltest` now builds the ELF fixture inputs it needs
+  (i386 and x86-64 programs and library objects) and the tool test doubles,
+  so `make tooltest`, `make test64` and `make test` work from a clean tree.
+  CI runs the tool tests before `make all`.
+- P6-002: `hexdump -s 0` seeks to byte 0 of a seekable input even when an
+  inherited stdin was positioned elsewhere; without `-s`, input is read
+  from its current position.
+- P6-003: the hexdump reference implementation seeks or discards in 64 KiB
+  chunks instead of reading whole inputs, and the sparse 5 GiB fixture is
+  passed to the tool directly (`--in-file`) instead of being copied.
+- P6-004: `hexdump` no longer reads again after end of file during `-s`
+  skipping.
+- P6-005: failing elfinspect mutants are kept under
+  `build/test-artifacts/elfinspect-mutation/` with reproduction notes, and
+  CI uploads `build/test-artifacts/` when a job fails.
+- P6-006: documented SIGPIPE behaviour (shell status 141) and status 3 for
+  reported write failures; pipe tests for both tools.
+- P6-S01: library archives are rebuilt when a source is added, removed or
+  renamed, so no stale member remains; regression script
+  `tests/build/archive-members.sh`.
+- P6-S02: `make elfcheck` distinguishes unsampled programs from failures
+  and reports how many binaries were sampled.
+- P6-S03: `docs/elfinspect.md` lists the fields compared with GNU readelf.
+- P6C-001: `tests/run.sh` treats a missing or unusable input or expected
+  output fixture, a failing `--in-gen` command and a failing input producer
+  as harness failures in every mode; before, a missing `--in-file` could
+  pass in pipe and paced modes.
+- P6C-002: a relative `TEST_ARTIFACTS` is resolved against the calling
+  directory, and retained mutants are removed only when the mutation case
+  runs, so filtered runs keep earlier evidence.
+- P6C-003: `make elfcheck` samples programs with `tests/runtime_sample.py`,
+  which uses actual termination information; a normal exit with any status,
+  including 126, 127 and 141, is "not sampled", and signals and failed
+  execution fail. Regression cases in `tests/tools/harness.sh`.
+- P6C-F01: pipe and paced input is written by `tests/feed.py`, which tells a
+  closed consumer (BrokenPipeError on its own write) from an input failure
+  (status 3); the runner no longer searches producer stderr for
+  "Broken pipe".
+- P6C-F02: an expected-output fixture that fails validation is never
+  copied, so a FIFO fails at once instead of blocking the runner.
+- P6C-F03: paced input stops as soon as the program closes its stdin, also
+  where SIGPIPE is ignored.
+- P6C-F04: `docs/elfinspect.md` reports 236 cases.
+
 ### Documentation and presentation
 
 - Getting started guide (`docs/getting-started.md`), architecture overview
