@@ -255,6 +255,11 @@ non-executable stack and no W+X segment.
   inconsistencies. Overlapping segments or sections, alignment rules,
   address ranges and `sh_link`/`sh_info` references other than the name
   table are not checked.
+- The file is read with several `pread` calls, not as one snapshot. A
+  concurrent change that keeps the file at least as large as the ranges
+  read (for example, rewriting bytes in place) is not detected, and the
+  output may then mix old and new contents. Only a file that shrinks
+  below a range being read is reported.
 - Names longer than 255 bytes are shown as `<invalid>`.
 - OS/ABI names are given only for System V and GNU/Linux; OS- and
   processor-specific types and flags have no names.
