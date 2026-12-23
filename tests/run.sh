@@ -9,7 +9,8 @@
 #   prog PATH                  select the program $BUILD/PATH for later cases
 #   variant LABEL SRC DEF...   assemble SRC with -DDEF... into
 #                              $BUILD/test-variants/LABEL and select it
-#   t NAME [--in ESC | --in-gen CMD] [--out ESC] [--err ESC] [--rc N]
+#   t NAME [--in ESC | --in-gen CMD | --in-file FILE] [--out ESC] [--err ESC]
+#          [--rc N]
 #          [--modes "file pipe paced"] [--arg ARG]... [--out-file FILE]
 #          [--err-file FILE]
 #
@@ -17,6 +18,8 @@
 # so every comparison is a byte-exact cmp(1) of files; no output passes through
 # shell command substitution. --out/--err default to empty, --rc to 0.
 # Each --arg adds one command-line argument, passed to the program verbatim.
+# --in-file FILE redirects stdin from FILE itself (file mode) or pipes it (pipe
+# and paced modes) without copying it, for large or sparse fixtures.
 # --out-file FILE takes the expected stdout bytes from FILE instead of --out,
 # --err-file FILE the expected stderr bytes instead of --err.
 # Case files may create fixture files under $WORK.
@@ -33,7 +36,12 @@
 # Environment: TEST_CASES (glob of case files, default tests/cases/*.sh),
 # TEST_TIMEOUT (seconds, default 5), TEST_PACE (seconds between
 # paced lines, default 0.05), NASM, NASMFLAGS, LD, LDFLAGS, LIB_ARCHIVE
-# (passed by the Makefile so variants are built exactly like programs).
+# (passed by the Makefile so variants are built exactly like programs),
+# TEST_ARTIFACTS (default BUILD_DIR/test-artifacts).
+#
+# $WORK is deleted when the runner exits. Case files keep evidence of
+# failures, such as failing fuzz inputs, under $ARTIFACTS instead, and create
+# it only when something fails.
 
 set -u
 
@@ -57,6 +65,8 @@ LIB_ARCHIVE=${LIB_ARCHIVE:-}
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+ARTIFACTS=${TEST_ARTIFACTS:-$BUILD/test-artifacts}
+export WORK ARTIFACTS              # for wrapper scripts that cases run
 
 passed=0
 failed=0
@@ -146,18 +156,18 @@ run_one() {
     file)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
             exec "$b" "$@" <"$i" >"$o" 2>"$e"' \
-            sh "$current_bin" "$d/in" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
+            sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     pipe)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
             cat "$i" | "$b" "$@" >"$o" 2>"$e"' \
-            sh "$current_bin" "$d/in" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
+            sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     paced)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 p=$5; shift 5
             { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$p"; done
               [ -z "$l" ] || printf "%s" "$l"; } <"$i" | "$b" "$@" >"$o" 2>"$e"' \
-            sh "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" "${case_args[@]}" ) 2>/dev/null
+            sh "$current_bin" "$in_path" "$d/out" "$d/err" "$PACE" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     *)
         echo "unknown mode '$mode' in $id" >&2
@@ -187,12 +197,13 @@ run_one() {
 t() {
     local name=$1
     shift
-    local in= gen= has_in=0 out= out_file= err= err_file= rc=0 modes= m
+    local in= gen= has_in=0 in_file= out= out_file= err= err_file= rc=0 modes= m
     case_args=()
     while [ $# -gt 0 ]; do
         case $1 in
         --in)     in=$2;    has_in=1; shift 2 ;;
         --in-gen) gen=$2;   has_in=1; shift 2 ;;
+        --in-file) in_file=$2; has_in=1; shift 2 ;;
         --out)    out=$2;   shift 2 ;;
         --err)    err=$2;   shift 2 ;;
         --rc)     rc=$2;    shift 2 ;;
@@ -210,7 +221,10 @@ t() {
     local d=$WORK/case
     rm -rf "$d"
     mkdir -p "$d"
-    if [ -n "$gen" ]; then
+    in_path=$d/in
+    if [ -n "$in_file" ]; then
+        in_path=$in_file
+    elif [ -n "$gen" ]; then
         bash -c "$gen" >"$d/in"
     elif [ "$has_in" = 1 ]; then
         printf '%b' "$in" >"$d/in"

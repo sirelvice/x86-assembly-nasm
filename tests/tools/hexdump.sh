@@ -26,7 +26,7 @@ hd_stdin() {
     python3 "$HD_DIR/reference.py" "$@" - <"$input" >"$HD_FIX/expected" ||
         { echo "reference.py failed for $name" >&2; exit 2; }
     for a in "$@"; do args+=(--arg "$a"); done
-    t "$name" "${args[@]}" --arg - --in-gen "cat '$input'" --modes "$modes" \
+    t "$name" "${args[@]}" --arg - --in-file "$input" --modes "$modes" \
       --out-file "$HD_FIX/expected"
 }
 
@@ -104,6 +104,65 @@ hd_stdin stdin-large 'file pipe' "$F/big"
 # Seekable stdin (a redirected file) is positioned with lseek, so skipping
 # past 4 GiB of a sparse file is instant; a pipe would have to stream it.
 hd_stdin stdin-sparse-seek file "$F/sparse" -s $((4 * 1024 ** 3 + 4)) -n 20
+
+# The sparse fixture reaches the tool as the file itself, not a 5 GiB copy:
+# the wrapper fails unless its stdin is the fixture's own inode.
+cat >"$F/stdin-is-fixture" <<WRAP
+#!/bin/sh
+[ "\$(stat -L -c %d:%i /proc/self/fd/0)" = "\$(stat -c %d:%i '$F/sparse')" ] ||
+    { echo "stdin is a copy of the fixture" >&2; exit 98; }
+exec "$BUILD/tools/hexdump" "\$@"
+WRAP
+chmod +x "$F/stdin-is-fixture"
+python3 "$HD_DIR/reference.py" -s $((4 * 1024 ** 3 + 4)) -n 20 - <"$F/sparse" >"$HD_FIX/expected"
+current_label=tools/hexdump-direct-stdin current_bin=$F/stdin-is-fixture current_build_error=
+t sparse-fixture-not-copied --arg -s --arg $((4 * 1024 ** 3 + 4)) --arg -n --arg 20 \
+  --arg - --in-file "$F/sparse" --modes file --out-file "$HD_FIX/expected"
+
+# The reference itself works in bounded memory: under a 100 MiB address-space
+# limit it skips 150 MB of a pipe in chunks and seeks past 4 GiB of the sparse
+# file, where reading the skipped bytes would fail with MemoryError.
+cat >"$F/bounded-reference" <<WRAP
+#!/bin/sh
+ulimit -v 102400 || exit 99
+head -c 150000016 /dev/zero | python3 "$PWD/$HD_DIR/reference.py" -s 150000000 - || exit
+python3 "$PWD/$HD_DIR/reference.py" -s $((4 * 1024 ** 3 + 4)) -n 20 - <"$F/sparse"
+WRAP
+chmod +x "$F/bounded-reference"
+{ head -c 150000016 /dev/zero | "$BUILD/tools/hexdump" -s 150000000 -
+  "$BUILD/tools/hexdump" -s $((4 * 1024 ** 3 + 4)) -n 20 "$F/sparse"; } >"$HD_FIX/expected"
+current_label=tools/hexdump-reference current_bin=$F/bounded-reference current_build_error=
+t bounded-memory --out-file "$HD_FIX/expected"
+
+# ---- -s on an inherited descriptor that is not at its start. With -s the
+# offset is absolute, even -s 0; without -s, reading starts where the
+# descriptor is and offsets count from there. The wrapper moves stdin to byte
+# 10 first (a pipe cannot be moved, so for a pipe it does nothing).
+cat >"$F/stdin-at-10" <<WRAP
+#!/bin/sh
+exec python3 -c 'import os, sys
+try:
+    os.lseek(0, 10, os.SEEK_SET)
+except OSError:
+    pass
+os.execv(sys.argv[1], sys.argv[1:])' "$BUILD/tools/hexdump" "\$@"
+WRAP
+chmod +x "$F/stdin-at-10"
+current_label=tools/hexdump-stdin-at-10 current_bin=$F/stdin-at-10 current_build_error=
+python3 "$HD_DIR/reference.py" -s 0 "$F/all-bytes" >"$HD_FIX/from-0"
+python3 "$HD_DIR/reference.py" -s 3 -n 20 "$F/all-bytes" >"$HD_FIX/from-3"
+tail -c +11 "$F/all-bytes" | python3 "$HD_DIR/reference.py" - >"$HD_FIX/from-10"
+t explicit-zero-is-absolute --arg -s --arg 0 --arg - --in-file "$F/all-bytes" \
+  --modes file --out-file "$HD_FIX/from-0"
+t explicit-offset-is-absolute --arg -s --arg 3 --arg -n --arg 20 --arg - \
+  --in-file "$F/all-bytes" --modes file --out-file "$HD_FIX/from-3"
+t no-offset-reads-from-position --arg - --in-file "$F/all-bytes" --modes file \
+  --out-file "$HD_FIX/from-10"
+t explicit-zero-on-pipe --arg -s --arg 0 --arg - --in-file "$F/all-bytes" \
+  --modes pipe --out-file "$HD_FIX/from-0"
+t explicit-offset-on-pipe --arg -s --arg 3 --arg -n --arg 20 --arg - \
+  --in-file "$F/all-bytes" --modes pipe --out-file "$HD_FIX/from-3"
+prog tools/hexdump
 
 # ---- help
 t help --arg --help --out-file "$HD_DIR/help.expected"
@@ -190,7 +249,41 @@ t einval-at-file-size-is-an-error --arg -s --arg 14 --arg "$F/hello" \
   --err 'error: cannot seek: invalid argument\n' --rc 3
 t einval-past-file-size-is-end --arg -s --arg 15 --arg "$F/hello" --out '0000000f\n'
 t einval-without-size-is-an-error --arg -s --arg 1000 --arg - \
-  --in-gen "cat '$F/hello'" --modes file \
+  --in-file "$F/hello" --modes file \
   --err 'error: cannot seek: invalid argument\n' --rc 3
 t no-offset-no-seek --arg "$F/one" \
   --out '00000000  41                                               |A|\n00000001\n'
+t explicit-zero-seeks --arg -s --arg 0 --arg "$F/hello" \
+  --err 'error: cannot seek: invalid argument\n' --rc 3
+
+# ---- end of file while skipping: hexdump linked with an asm64_read whose
+# standard input delivers "AB", then end of file, then "CD"
+# (tests/tools/hexdump/read_eof.asm). Once a read has returned end of file,
+# the tool must not read again, so "CD" never appears.
+current_label=tools/hexdump-read-eof
+current_bin=$BUILD/tests/tools/hexdump-read-eof current_build_error=
+printf 'AB' | python3 "$HD_DIR/reference.py" - >"$HD_FIX/ab"
+t skip-stops-at-eof --arg -s --arg 5 --arg - --in '' --modes pipe --out '00000005\n'
+t skip-stops-at-eof-width-1 --arg -w --arg 1 --arg -s --arg 3 --arg - --in '' \
+  --modes pipe --out '00000003\n'
+t dump-stops-at-eof --arg - --in '' --modes pipe --out-file "$HD_FIX/ab"
+
+# ---- SIGPIPE (tests/tools/pipe_status.py). A closed output pipe kills the
+# tool with the default SIGPIPE action (shell status 141); with SIGPIPE
+# ignored by the invoking process the write fails with EPIPE and the tool
+# exits with status 3.
+for mode in open closed ignored; do
+    cat >"$F/pipe-$mode" <<WRAP
+#!/bin/sh
+exec python3 "$PWD/tests/tools/pipe_status.py" $mode "$BUILD/tools/hexdump" "\$@"
+WRAP
+    chmod +x "$F/pipe-$mode"
+done
+{ python3 "$HD_DIR/reference.py" "$F/big"; echo 'exit 0'; } >"$HD_FIX/expected-pipe-open"
+current_label=tools/hexdump-pipe current_bin=$F/pipe-open current_build_error=
+t open-pipe --arg "$F/big" --out-file "$HD_FIX/expected-pipe-open"
+current_label=tools/hexdump-pipe current_bin=$F/pipe-closed current_build_error=
+t closed-pipe --arg "$F/big" --out 'signal SIGPIPE (shell status 141)\n'
+current_label=tools/hexdump-pipe current_bin=$F/pipe-ignored current_build_error=
+t closed-pipe-sigpipe-ignored --arg "$F/big" --out 'exit 3\n' \
+  --err 'error: write failed: broken pipe\n' --rc 0
