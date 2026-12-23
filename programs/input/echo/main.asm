@@ -11,16 +11,16 @@
 ; - bounded buffers: lines longer than LINE_MAX are rejected, not truncated,
 ;   and are consumed completely so leftovers never reach the shell
 ;
-; read_line (lib/x86/io.asm) does the buffering; read_line_or_die
+; asm32_read_line (lib/x86/io.asm) does the buffering; asm32_read_line_or_die
 ; (lib/x86/runtime.asm) turns its error results into messages.
 ;
 ; Exit status: 0 success; 1 no input or line longer than LINE_MAX bytes;
 ; 3 read or write failure.
 ;
-; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+; Build: make  (see docs/build-and-test.md; this program links libasm32.a)
 
 %include "linux32.inc"
-%include "lib.inc"
+%include "asm32.inc"
 
 %define LINE_MAX 64
 
@@ -38,13 +38,13 @@ _start:
     ; print prompt (its length excludes any terminator: no NUL is written)
     push prompt_len
     push prompt
-    call write_or_die
+    call asm32_write_or_die
     add  esp, 8
 
     ; read one line; EAX = its length (0 .. LINE_MAX)
     push LINE_MAX
     push line
-    call read_line_or_die
+    call asm32_read_line_or_die
     add  esp, 8
 
     ; write the line back with a single trailing newline
@@ -52,12 +52,12 @@ _start:
     inc  eax
     push eax
     push line
-    call write_or_die
+    call asm32_write_or_die
     add  esp, 8
 
     ; exit
     mov  eax, SYS_EXIT
-    mov  ebx, EXIT_OK
+    mov  ebx, ASM32_EXIT_OK
     int  0x80
 
 ; Mark the stack non-executable. Without this note ld emits no PT_GNU_STACK

@@ -16,9 +16,9 @@
 ;
 ; Exit status: 0 success; 2 arithmetic overflow (reported on stderr).
 ;
-; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+; Build: make  (see docs/build-and-test.md; this program links libasm32.a)
 
-%include "lib.inc"
+%include "asm32.inc"
 
 %ifndef B_VALUE
 %define B_VALUE 5
@@ -76,7 +76,7 @@ _start:
     push dword [result]
     push len
     push msg
-    call print_int32_line
+    call asm32_print_int32_line
     add esp, 12
 
     ; exit
@@ -85,10 +85,10 @@ _start:
     int 0x80
 
 overflow:
-    push EXIT_ARITH
+    push ASM32_EXIT_ARITH
     push err_ovf_len
     push err_ovf
-    call die                    ; does not return
+    call asm32_die                    ; does not return
 
 ; Mark the stack non-executable. Without this note ld emits no PT_GNU_STACK
 ; header and the kernel maps the stack and data as executable.

@@ -3,11 +3,12 @@
 ## Repository layout
 
 - `programs/`: small focused assembly programs (listed below)
-- `lib/x86/`: shared routines for line input, integer parsing and
-  formatting, and error reporting. [include/lib.inc](../include/lib.inc)
-  documents the interface.
+- `lib/x86/`: the `libasm32` library: memory and string routines, checked
+  arithmetic, line input, integer parsing and formatting, and error
+  reporting. See [library.md](library.md).
 - `include/`: Linux i386 system call constants and the library interface
-- `tests/`: regression runner, test cases and ELF checks
+- `tests/`: program regression runner and cases, library unit tests
+  (`tests/lib/`) and ELF checks
 - `docs/`: concept notes and build and test documentation
 - `workbench/`: scratch experiments. `exit.asm` also serves as the toolchain
   smoke test.
@@ -24,16 +25,22 @@ Each program is built from `<dir>/<name>.asm` to `build/<dir>/<name>`.
 | `arithmetic/expression` | Computes B + C - (E * D) | `add`/`sub`/`imul`, overflow flag |
 | `functions/division/main` | a / b for single-digit quotients | `cdq`/`idiv`, divide-error cases |
 | `functions/division/multi_digit` | a / b, any signed quotient | integer to ASCII, `INT_MIN` |
+| `functions/call-ret` | String length and the checked sum of an array | `call`/`ret`, stack frames, arguments and return values |
 | `input/echo` | Echoes one line of input | buffered, bounded line input |
 | `input/parse-int` | Parses a line as a signed 32-bit integer | ASCII to integer, validation, overflow |
-| `calculator/main` | Interactive `+ - * /` calculator | checked arithmetic, operands kept in memory |
-| `calculator/interactive` | Same calculator, operands kept in registers | register lifecycle across calls |
+| `calculator/main` | Interactive `+ - * /` calculator | checked arithmetic through the library, operands kept in memory |
+| `calculator/interactive` | Same calculator, operands kept in registers | register lifecycle across calls, `call` through a register |
 | `calculator/fixed-operands` | The original calculator with assembled-in operands | dispatch on an operator |
 
 Programs with fixed operands (`pass-fail`, `compare-integers`, `loop-1-10`,
-`expression`, `division`, `fixed-operands`) take their values from
+`expression`, `division`, `fixed-operands`, `call-ret`) take their values from
 `%define` defaults. These can be overridden when assembling, for example
 `-DA_VALUE=7`. The test suite uses this to check boundary values.
+
+`workbench/exit`, `pass-fail` and `division/*` are kept self-contained on
+purpose: they show raw system calls and inline arithmetic without the
+library. `expression` uses the library only for output and keeps its
+`jo` checks inline, because the overflow flag is its subject.
 
 ## Exit statuses
 
@@ -59,7 +66,7 @@ Errors are reported as one `error: ...` line on stderr.
 - Prompts are written to stdout even when input is not a terminal.
 - The self-contained examples (`pass-fail`, `division/*`, and the text
   lines of `compare-integers`) write with raw `int 0x80` and do not check
-  for write errors. Programs that use `lib/x86` do.
+  for write errors. Programs that use `libasm32` do.
 - The automated tests approximate terminal input by writing one line at a
   time into a pipe. Behaviour on a real terminal was checked manually with
   `script(1)`, not in the automated suite.

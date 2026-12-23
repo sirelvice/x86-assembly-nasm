@@ -16,8 +16,9 @@ programs execute at the CPU level:
 - function calls and calling conventions
 - input and output through system calls
 
-Every program is built by one Makefile, checked by an automated regression
-suite, and verified for basic ELF memory-permission properties.
+Shared routines live in `libasm32`, a small static library. Every program is
+built by one Makefile, checked by a regression suite, and verified for basic
+ELF memory-permission properties. The library has its own unit tests.
 
 ## Prerequisites
 
@@ -35,7 +36,7 @@ sudo apt-get install nasm binutils make
 
 ```bash
 make              # build every program into build/
-make test         # run the regression suite
+make test         # run the program and library tests
 make elfcheck     # verify ELF properties
 make clean        # remove build/
 
@@ -46,6 +47,8 @@ printf '7\n-10\n*\n' | build/programs/calculator/main
 
 - [Programs and repository layout](docs/programs.md): what each program
   does, exit statuses and known limitations
+- [libasm32 reference](docs/library.md): calling convention, error codes
+  and every library routine
 - [Building and testing](docs/build-and-test.md): requirements, build
   details, the test runner, ELF checks and CI
 - [Assembly language basics](docs/assembly-basics.md): introductory notes

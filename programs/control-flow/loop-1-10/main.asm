@@ -7,15 +7,15 @@
 ; - a loop built from cmp + conditional jump + jmp
 ; - keeping the counter in a callee-saved register (ESI) so the call in the
 ;   loop body cannot change it
-; - converting each number to text (print_uint32_line, lib/x86/runtime.asm),
+; - converting each number to text (asm32_print_uint32_line, lib/x86/runtime.asm),
 ;   which is what makes "10" print as two digits
 ;
 ; To change the range, edit LAST below or override it when assembling
 ; (nasm ... -DLAST=3). LAST = 0 prints nothing.
 ;
-; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+; Build: make  (see docs/build-and-test.md; this program links libasm32.a)
 
-%include "lib.inc"
+%include "asm32.inc"
 
 %ifndef LAST
 %define LAST 10
@@ -34,7 +34,7 @@ loop_test:
     push esi                    ; value
     push 0                      ; prefix length (no prefix)
     push 0                      ; prefix pointer (unused)
-    call print_uint32_line      ; prints the number and '\n'
+    call asm32_print_uint32_line      ; prints the number and '\n'
     add esp, 12
 
     inc esi

@@ -53,3 +53,17 @@ variant md-by-zero $MD A_VALUE=1 B_VALUE=0
 t divide-by-zero --err "$E_DIV0" --rc 2
 variant md-min-neg1 $MD A_VALUE=-2147483648 B_VALUE=-1
 t int-min-by-minus-one --err "$E_OVF" --rc 2
+
+# ---- functions/call-ret: cdecl calls into the library and a local function ----
+CALLRET=programs/functions/call-ret/main.asm
+prog programs/functions/call-ret/main
+t default --out 'strlen("call and ret") = 12\nsum = 56\n'
+
+variant callret-single $CALLRET 'VALUES=-2147483648'
+t single-int-min --out 'strlen("call and ret") = 12\nsum = -2147483648\n'
+variant callret-max $CALLRET 'VALUES=2147483646,1'
+t reaches-int-max --out 'strlen("call and ret") = 12\nsum = 2147483647\n'
+variant callret-overflow $CALLRET 'VALUES=2147483647,1'
+t overflow --out 'strlen("call and ret") = 12\n' --err "$E_OVF" --rc 2
+variant callret-underflow $CALLRET 'VALUES=-2147483648,5,-6'
+t negative-overflow --out 'strlen("call and ret") = 12\n' --err "$E_OVF" --rc 2
