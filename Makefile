@@ -49,8 +49,10 @@ $(LIB_ARCHIVE): $(LIB_OBJS)
 $(PROGRAMS): $(BUILD)/%: $(BUILD)/%.o $(LIB_ARCHIVE)
 	$(LD) $(LDFLAGS) -o $@ $< $(LIB_ARCHIVE)
 
+# The runner builds assemble-time test variants with the same toolchain flags.
 test: all
-	tests/run.sh $(BUILD)
+	NASM='$(NASM)' NASMFLAGS='$(NASMFLAGS)' LD='$(LD)' LDFLAGS='$(LDFLAGS)' \
+	LIB_ARCHIVE='$(LIB_ARCHIVE)' tests/run.sh $(BUILD)
 
 elfcheck: all
 	tests/elfcheck.sh $(PROGRAMS)

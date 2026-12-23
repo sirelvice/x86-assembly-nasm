@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Deterministic black-box regression runner.
+#
+# Usage: tests/run.sh BUILD_DIR [FILTER]
+#
+# Sources every tests/cases/*.sh file. Those files call:
+#
+#   prog PATH                  select the program $BUILD/PATH for later cases
+#   variant LABEL SRC DEF...   assemble SRC with -DDEF... into
+#                              $BUILD/test-variants/LABEL and select it
+#   t NAME [--in ESC | --in-gen CMD] [--out ESC] [--err ESC] [--rc N]
+#          [--modes "file pipe paced"]
+#
+# ESC strings are expanded with printf '%b' (\n, \r, \0NNN, ...) into files,
+# so every comparison is a byte-exact cmp(1) of files; no output passes through
+# shell command substitution. --out/--err default to empty, --rc to 0.
+#
+# Input modes (default: all three when the case has input, otherwise "file"):
+#   file   stdin redirected from a regular file
+#   pipe   whole input written into a pipe at once (cat FILE | prog)
+#   paced  input written one line at a time with a delay, the way a terminal
+#          delivers it; not suitable for inputs containing NUL bytes
+#
+# Each case/mode fails on: unexpected exit status, termination by a signal,
+# timeout, unexpected NUL bytes in stdout/stderr, or any byte difference.
+#
+# Environment: TEST_TIMEOUT (seconds, default 5), TEST_PACE (seconds between
+# paced lines, default 0.05), NASM, NASMFLAGS, LD, LDFLAGS, LIB_ARCHIVE
+# (passed by the Makefile so variants are built exactly like programs).
+
+set -u
+
+if [ $# -lt 1 ]; then
+    echo "usage: $0 BUILD_DIR [FILTER]" >&2
+    exit 2
+fi
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT" || exit 2
+BUILD=$(cd "$1" && pwd) || exit 2
+FILTER=${2:-}
+
+TIMEOUT=${TEST_TIMEOUT:-5}
+PACE=${TEST_PACE:-0.05}
+NASM=${NASM:-nasm}
+NASMFLAGS=${NASMFLAGS:--f elf32 -g -F dwarf -w+all -w+error -I include/}
+LD=${LD:-ld}
+LDFLAGS=${LDFLAGS:--m elf_i386}
+LIB_ARCHIVE=${LIB_ARCHIVE:-}
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+passed=0
+failed=0
+failures=()
+current_label=
+current_bin=
+current_build_error=
+
+prog() {
+    current_label=$1
+    current_bin=$BUILD/$1
+    current_build_error=
+}
+
+variant() {
+    local label=$1 src=$2 def
+    shift 2
+    local out=$BUILD/test-variants/$label
+    local defs=()
+    for def in "$@"; do defs+=("-D$def"); done
+    current_label=variant/$label
+    current_bin=$out
+    current_build_error=
+    mkdir -p "$(dirname "$out")"
+    rm -f "$out" "$out.o"
+    # NASMFLAGS, LDFLAGS and LIB_ARCHIVE are intentionally word-split.
+    # shellcheck disable=SC2086
+    if ! $NASM $NASMFLAGS "${defs[@]}" -o "$out.o" "$src" >"$WORK/variant.log" 2>&1 ||
+       ! $LD $LDFLAGS -o "$out" "$out.o" $LIB_ARCHIVE >>"$WORK/variant.log" 2>&1; then
+        current_build_error=$(head -c 400 "$WORK/variant.log")
+        rm -f "$out"
+    fi
+}
+
+has_nul() {
+    [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" -ne "$(wc -c <"$1")" ]
+}
+
+show_bytes() {
+    # Print at most 240 bytes of a file as od -c, indented.
+    head -c 240 "$1" | od -An -c | sed 's/^/        /'
+    [ "$(wc -c <"$1")" -gt 240 ] && echo "        ... ($(wc -c <"$1") bytes total)"
+    return 0
+}
+
+record() {
+    local id=$1 problems=$2 d=$3
+    if [ -z "$problems" ]; then
+        passed=$((passed + 1))
+        echo "ok   $id"
+        return
+    fi
+    failed=$((failed + 1))
+    failures+=("$id")
+    echo "FAIL $id"
+    printf '%s' "$problems" | sed 's/^/     - /'
+    if [ -n "$d" ] && [ -f "$d/out" ]; then
+        if ! cmp -s "$d/exp_out" "$d/out"; then
+            echo "     expected stdout:"; show_bytes "$d/exp_out"
+            echo "     actual stdout:";   show_bytes "$d/out"
+        fi
+        if ! cmp -s "$d/exp_err" "$d/err"; then
+            echo "     expected stderr:"; show_bytes "$d/exp_err"
+            echo "     actual stderr:";   show_bytes "$d/err"
+        fi
+    fi
+}
+
+run_one() {
+    local id=$1 mode=$2 d=$3 exp_rc=$4 rc problems=
+    rm -f "$d/out" "$d/err"
+    if [ -n "$current_build_error" ]; then
+        record "$id" "variant failed to build: $current_build_error"$'\n' ""
+        return
+    fi
+    if [ ! -x "$current_bin" ]; then
+        record "$id" "program not built: $current_bin"$'\n' ""
+        return
+    fi
+    case $mode in
+    file)
+        timeout -k 1 "$TIMEOUT" sh -c 'exec "$0" <"$1" >"$2" 2>"$3"' \
+            "$current_bin" "$d/in" "$d/out" "$d/err" 2>/dev/null
+        rc=$? ;;
+    pipe)
+        timeout -k 1 "$TIMEOUT" sh -c 'cat "$1" | "$0" >"$2" 2>"$3"' \
+            "$current_bin" "$d/in" "$d/out" "$d/err" 2>/dev/null
+        rc=$? ;;
+    paced)
+        timeout -k 1 "$TIMEOUT" sh -c '
+            { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$4"; done
+              [ -z "$l" ] || printf "%s" "$l"; } <"$1" | "$0" >"$2" 2>"$3"' \
+            "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" 2>/dev/null
+        rc=$? ;;
+    *)
+        echo "unknown mode '$mode' in $id" >&2
+        exit 2 ;;
+    esac
+    [ -f "$d/out" ] || : >"$d/out"
+    [ -f "$d/err" ] || : >"$d/err"
+
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$exp_rc" -ne 137 ]; }; then
+        problems+="timed out after ${TIMEOUT}s"$'\n'
+    elif [ "$rc" -gt 128 ] && [ "$rc" -ne "$exp_rc" ]; then
+        problems+="terminated by signal SIG$(kill -l $((rc - 128)) 2>/dev/null) (status $rc)"$'\n'
+    elif [ "$rc" -ne "$exp_rc" ]; then
+        problems+="exit status $rc, expected $exp_rc"$'\n'
+    fi
+    if ! has_nul "$d/exp_out" && has_nul "$d/out"; then
+        problems+="stdout contains unexpected NUL bytes"$'\n'
+    fi
+    if ! has_nul "$d/exp_err" && has_nul "$d/err"; then
+        problems+="stderr contains unexpected NUL bytes"$'\n'
+    fi
+    cmp -s "$d/exp_out" "$d/out" || problems+="stdout differs"$'\n'
+    cmp -s "$d/exp_err" "$d/err" || problems+="stderr differs"$'\n'
+    record "$id" "$problems" "$d"
+}
+
+t() {
+    local name=$1
+    shift
+    local in= gen= has_in=0 out= err= rc=0 modes= m
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --in)     in=$2;    has_in=1; shift 2 ;;
+        --in-gen) gen=$2;   has_in=1; shift 2 ;;
+        --out)    out=$2;   shift 2 ;;
+        --err)    err=$2;   shift 2 ;;
+        --rc)     rc=$2;    shift 2 ;;
+        --modes)  modes=$2; shift 2 ;;
+        *) echo "t $name: unknown argument '$1'" >&2; exit 2 ;;
+        esac
+    done
+    local id=$current_label/$name
+    if [ -n "$FILTER" ] && [[ $id != *"$FILTER"* ]]; then
+        return
+    fi
+    local d=$WORK/case
+    rm -rf "$d"
+    mkdir -p "$d"
+    if [ -n "$gen" ]; then
+        bash -c "$gen" >"$d/in"
+    elif [ "$has_in" = 1 ]; then
+        printf '%b' "$in" >"$d/in"
+    else
+        : >"$d/in"
+    fi
+    printf '%b' "$out" >"$d/exp_out"
+    printf '%b' "$err" >"$d/exp_err"
+    if [ -z "$modes" ]; then
+        if [ "$has_in" = 1 ]; then modes="file pipe paced"; else modes=file; fi
+    fi
+    for m in $modes; do
+        run_one "$id [$m]" "$m" "$d" "$rc"
+    done
+}
+
+for f in tests/cases/*.sh; do
+    # shellcheck source=/dev/null
+    . "$f"
+done
+
+echo
+echo "$passed passed, $failed failed"
+if [ "$failed" -gt 0 ]; then
+    echo "failed:"
+    printf '  %s\n' "${failures[@]}"
+    exit 1
+fi
+exit 0
