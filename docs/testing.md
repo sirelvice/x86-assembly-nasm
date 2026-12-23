@@ -41,7 +41,7 @@ finishes with a rebuild from clean.
 
 ## Counts
 
-The figures below come from the CI run for pull request #8 at commit `09de4e6`. They
+The figures below come from the CI run for pull request #8 at commit `a8d4a46`. They
 use different units and are not added together.
 
 **Program and tool tests** (`tests/run.sh`). A case is one `t` line; a run
