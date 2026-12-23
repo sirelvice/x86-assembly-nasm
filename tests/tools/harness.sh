@@ -1,5 +1,6 @@
 # Checks of the test infrastructure itself (run by `make tooltest`): input
-# fixture validation in tests/run.sh (P6C-001) and the runtime sampler of
+# fixture validation and input producers in tests/run.sh (P6C-001, P6C-F01
+# to P6C-F03) and the runtime sampler of
 # tests/elfcheck.sh (P6C-003). Each case runs the real script on prepared
 # inputs and compares what it reports.
 
@@ -46,26 +47,103 @@ H_EXP+="3\n"
 current_label=harness/run current_bin=$H_FIX/fixture-check current_build_error=
 t unusable-fixtures-fail --out "$H_EXP"
 
-# A producer that fails during a pipe or paced run, after the fixture was
-# validated, is also reported. A cat that exits with status 5 stands in for
-# one that fails to read.
-mkdir -p "$H_FIX/failing-cat"
-printf '#!/bin/sh\nexit 5\n' >"$H_FIX/failing-cat/cat"
-chmod +x "$H_FIX/failing-cat/cat"
-cat >"$H_FIX/producer-cases.sh" <<CASES
-current_label=p current_bin=/bin/true current_build_error=
-t producer --in-file "$H_FIX/empty" --modes 'pipe paced'
+# Expected-output fixtures (P6C-F02): an unusable --out-file or --err-file,
+# a FIFO above all, fails at once and is never opened; valid and empty ones
+# still work. The nested runner is bounded by `timeout 3`, so a harness that
+# opens the FIFO and blocks reports status 124 instead of hanging.
+mkfifo "$H_FIX/fifo"
+printf 'x\n' >"$H_FIX/x"
+cat >"$H_FIX/expected-cases.sh" <<CASES
+current_label=e current_bin=/bin/cat current_build_error=
+t out-fifo     --in 'x\\n' --modes file --out-file "$H_FIX/fifo"
+t err-fifo     --in 'x\\n' --modes file --out 'x\\n' --err-file "$H_FIX/fifo"
+t out-dir      --in 'x\\n' --modes file --out-file "$H_FIX/dir"
+t out-missing  --in 'x\\n' --modes file --out-file "$H_FIX/does-not-exist"
+t err-locked   --in 'x\\n' --modes file --out 'x\\n' --err-file "$H_FIX/locked"
+t out-valid    --in 'x\\n' --modes file --out-file "$H_FIX/x"
+t err-empty    --in 'x\\n' --modes file --out 'x\\n' --err-file "$H_FIX/empty"
 CASES
-cat >"$H_FIX/producer-check" <<WRAP
+cat >"$H_FIX/expected-check" <<WRAP
 #!/bin/sh
-PATH="$H_FIX/failing-cat:\$PATH" TEST_CASES="$H_FIX/producer-cases.sh" \
-    "$PWD/tests/run.sh" "$BUILD" >"$H_FIX/producer-log" 2>&1
+TEST_CASES="$H_FIX/expected-cases.sh" timeout -k 1 3 "$PWD/tests/run.sh" "$BUILD" \
+    >"$H_FIX/expected-log" 2>&1
 echo "runner status \$?"
-grep -E '^(ok|FAIL) |producer failed' "$H_FIX/producer-log"
+grep -E '^(ok|FAIL) ' "$H_FIX/expected-log"
 WRAP
-chmod +x "$H_FIX/producer-check"
-current_label=harness/run current_bin=$H_FIX/producer-check current_build_error=
-t producer-failure-fails --out 'runner status 1\nFAIL p/producer [pipe]\n     - harness: input producer failed (status 5)\nFAIL p/producer [paced]\n     - harness: input producer failed (status 5)\n'
+chmod +x "$H_FIX/expected-check"
+current_label=harness/run current_bin=$H_FIX/expected-check current_build_error=
+t unusable-expected-output-fails --out "runner status 1
+FAIL e/out-fifo [file]
+FAIL e/err-fifo [file]
+FAIL e/out-dir [file]
+FAIL e/out-missing [file]
+$LOCKED_RESULT e/err-locked [file]
+ok   e/out-valid [file]
+ok   e/err-empty [file]\n"
+
+# Input producers (P6C-F01, P6C-F03), with SIGPIPE both default and ignored
+# in the runner (a Python shim sets it before exec). "vanish" consumes its
+# input and deletes the fixture, so the file-mode run passes and the pipe and
+# paced runs find the fixture gone after validation: a genuine producer
+# failure, also when its message contains "Broken pipe" (here, the file name).
+# A program that stops reading after one byte must pass, promptly, in pipe
+# and paced modes, and no producer may outlive the runner.
+mkdir -p "$H_FIX/feed"
+cat >"$H_FIX/feed/vanish" <<'WRAP'
+#!/bin/sh
+cat >/dev/null
+rm -f "$1"
+WRAP
+cat >"$H_FIX/feed/first-byte" <<'WRAP'
+#!/bin/sh
+exec head -c 1 >/dev/null
+WRAP
+chmod +x "$H_FIX/feed/vanish" "$H_FIX/feed/first-byte"
+cat >"$H_FIX/feed-cases.sh" <<CASES
+current_label=v current_bin=$H_FIX/feed/vanish current_build_error=
+t broken-name --in-file "$H_FIX/feed/Broken pipe" --arg "$H_FIX/feed/Broken pipe"
+t plain       --in-file "$H_FIX/feed/plain" --arg "$H_FIX/feed/plain"
+current_label=v current_bin=/bin/cat current_build_error=
+t normal      --in-file "$H_FIX/feed/normal" --out-file "$H_FIX/feed/normal"
+current_label=v current_bin=$H_FIX/feed/first-byte current_build_error=
+t early-pipe  --in-file "$H_FIX/feed/big" --modes pipe
+t early-paced --in-file "$H_FIX/feed/lines" --modes paced
+CASES
+head -c 8388608 /dev/zero >"$H_FIX/feed/big"
+yes line | head -n 300 >"$H_FIX/feed/lines"
+printf 'one\ntwo\nlast without newline' >"$H_FIX/feed/normal"
+cat >"$H_FIX/feed-check" <<WRAP
+#!/bin/sh
+for disposition in default ignored; do
+    printf 'a\nb\n' >"$H_FIX/feed/Broken pipe"
+    printf 'a\nb\n' >"$H_FIX/feed/plain"
+    TEST_TIMEOUT=2 TEST_CASES="$H_FIX/feed-cases.sh" python3 -c '
+import os, signal, sys
+signal.signal(signal.SIGPIPE,
+              signal.SIG_IGN if sys.argv[1] == "ignored" else signal.SIG_DFL)
+os.execvp(sys.argv[2], sys.argv[2:])' \$disposition "$PWD/tests/run.sh" "$BUILD" \
+        >"$H_FIX/feed-log" 2>&1
+    echo "SIGPIPE \$disposition: runner status \$?"
+    grep -E '^(ok|FAIL) ' "$H_FIX/feed-log"
+    echo "producer failures reported: \$(grep -c 'input producer failed (status 3)' "$H_FIX/feed-log")"
+    echo "surviving producers: \$(pgrep -fc "$H_FIX/feed/")"
+done
+WRAP
+chmod +x "$H_FIX/feed-check"
+H_EXP=
+for disp in default ignored; do
+    H_EXP+="SIGPIPE $disp: runner status 1\n"
+    for c in broken-name plain; do
+        H_EXP+="ok   v/$c [file]\nFAIL v/$c [pipe]\nFAIL v/$c [paced]\n"
+    done
+    H_EXP+="ok   v/normal [file]\nok   v/normal [pipe]\nok   v/normal [paced]\n"
+    H_EXP+="ok   v/early-pipe [pipe]\nok   v/early-paced [paced]\n"
+    H_EXP+="producer failures reported: 4\nsurviving producers: 0\n"
+done
+current_label=harness/run current_bin=$H_FIX/feed-check current_build_error=
+TIMEOUT_SAVED=$TIMEOUT TIMEOUT=60
+t input-producers --out "$H_EXP"
+TIMEOUT=$TIMEOUT_SAVED
 
 # ---- tests/elfcheck.sh: runtime sampling is classified from how the process
 # actually ended. Static x86-64 programs that exit with a chosen status, kill
