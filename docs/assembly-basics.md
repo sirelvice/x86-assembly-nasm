@@ -43,7 +43,7 @@ Yes. VS Code allows you to:
 - Run build commands (`nasm`, `ld`)
 - Debug with tools like `gdb`
 
-VS Code itself does not execute assembly — it uses system tools.
+VS Code itself does not execute assembly; it uses system tools.
 
 ---
 
