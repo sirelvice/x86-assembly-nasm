@@ -23,7 +23,9 @@
 # be an existing, readable regular file (it may be empty).
 # A missing or unreadable --in-file, --out-file or --err-file, a failing
 # --in-gen command, or an input producer that fails during a pipe or paced
-# run is a harness failure: every mode of the case fails.
+# run is a harness failure: every mode of the case fails. The producer
+# stopping because the program closed its stdin (SIGPIPE, or EPIPE where
+# SIGPIPE is ignored, as on GitHub Actions) is not a failure.
 # --out-file FILE takes the expected stdout bytes from FILE instead of --out,
 # --err-file FILE the expected stderr bytes instead of --err.
 # Case files may create fixture files under $WORK.
@@ -162,7 +164,7 @@ fixture_error() {
 
 run_one() {
     local id=$1 mode=$2 d=$3 exp_rc=$4 rc problems=
-    rm -f "$d/out" "$d/err" "$d/out.producer"
+    rm -f "$d/out" "$d/err" "$d/out.producer" "$d/out.perr"
     if [ -n "$current_build_error" ]; then
         record "$id" "variant failed to build: $current_build_error"$'\n' ""
         return
@@ -182,15 +184,17 @@ run_one() {
         rc=$? ;;
     pipe)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
-            { cat "$i"; s=$?
-              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || echo "$s" >"$o.producer"; } |
+            { LC_ALL=C cat "$i" 2>"$o.perr"; s=$?
+              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || grep -q "Broken pipe" "$o.perr" ||
+                  echo "$s" >"$o.producer"; } |
             "$b" "$@" >"$o" 2>"$e"' \
             sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     paced)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 p=$5; shift 5
-            { cat "$i"; s=$?
-              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || echo "$s" >"$o.producer"; } |
+            { LC_ALL=C cat "$i" 2>"$o.perr"; s=$?
+              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || grep -q "Broken pipe" "$o.perr" ||
+                  echo "$s" >"$o.producer"; } |
             { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$p"; done
               [ -z "$l" ] || printf "%s" "$l"; } |
             "$b" "$@" >"$o" 2>"$e"' \
@@ -202,8 +206,8 @@ run_one() {
     esac
     if [ -s "$d/out.producer" ]; then
         problems+="harness: input producer failed (status $(<"$d/out.producer"))"$'\n'
-        rm -f "$d/out.producer"
     fi
+    rm -f "$d/out.producer" "$d/out.perr"
     [ -f "$d/out" ] || : >"$d/out"
     [ -f "$d/err" ] || : >"$d/err"
 
