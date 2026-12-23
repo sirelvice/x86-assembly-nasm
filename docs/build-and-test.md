@@ -1,5 +1,22 @@
 # Building and testing
 
+## Platform and requirements
+
+- **Architecture:** x86-32 (i386) only. Programs are 32-bit ELF executables
+  that call Linux directly with `int 0x80`; there is no C library.
+- **Operating system:** Linux. The programs also run on an x86-64 Linux
+  kernel with 32-bit (IA-32) execution support, which is the norm on desktop
+  distributions and WSL2. Developed on Ubuntu 24.04 under WSL2.
+- x86-64 programs are not part of the repository yet.
+
+| Tool | Used for | Tested version |
+| --- | --- | --- |
+| NASM | assembling | 2.16.01 |
+| GNU binutils (`ld`, `ar`, `readelf`) | linking, ELF checks | 2.42 |
+| GNU Make | building | 4.3 |
+| bash and coreutils (`timeout`, `cmp`, `od`) | tests | Ubuntu 24.04 |
+| GDB (optional) | debugging; binaries include DWARF debug info | not tested |
+
 ## Build
 
 `make` assembles and links every `.asm` file under `programs/` and
