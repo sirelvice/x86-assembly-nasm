@@ -23,6 +23,7 @@ section .rodata
 
 section .bss
     fd          resq 1
+    st          resb ASM64_STAT_SIZE
     size        resq 1
     map         resq 1
     buf         resb 32
@@ -66,6 +67,25 @@ _start:
     CALL3 asm64_read_full, [fd], buf, 32
     CHECK_EQ rax, 32, "read_full fills the whole buffer from a regular file"
 
+    CALL2 asm64_sys_fstat, [fd], st
+    CHECK_EQ rax, 0, "fstat returns 0"
+    mov  eax, [st + ASM64_STAT_MODE]
+    and  eax, ASM64_S_IFMT
+    CHECK_EQ32 eax, ASM64_S_IFREG, "fstat reports a regular file"
+    mov  rax, [st + ASM64_STAT_ST_SIZE]
+    CHECK_EQ rax, [size], "fstat reports the size lseek found"
+
+    CALL4 asm64_pread_full, [fd], buf, 3, 1
+    CHECK_EQ rax, 3, "pread_full reads the requested bytes"
+    CHECK_EQ32 byte [buf], 'E', "pread_full reads at the given offset"
+    CALL3 asm64_sys_lseek, [fd], 0, ASM64_SEEK_CUR
+    CHECK_EQ rax, 32, "pread_full leaves the file position unchanged"
+    mov  r8, [size]
+    CALL4 asm64_pread_full, [fd], buf, 8, r8
+    CHECK_EQ rax, 0, "pread_full at the end of the file returns 0"
+    CALL4 asm64_sys_pread, [fd], buf, 1, -1
+    CHECK_EQ rax, -EINVAL, "pread at a negative offset returns -EINVAL"
+
     CALL3 asm64_sys_write, [fd], buf, 1
     CHECK_EQ rax, -EBADF, "write to a read-only descriptor returns -EBADF"
 
@@ -100,6 +120,8 @@ _start:
     CHECK_EQ rax, -EBADF, "read of a closed descriptor returns -EBADF"
     CALL3 asm64_read, [fd], buf, 1
     CHECK_EQ rax, -EBADF, "asm64_read passes errors through"
+    CALL2 asm64_sys_fstat, [fd], st
+    CHECK_EQ rax, -EBADF, "fstat of a closed descriptor returns -EBADF"
 
 ; ---- anonymous mappings and mapping errors
     mov  edi, 0

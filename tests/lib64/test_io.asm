@@ -19,11 +19,13 @@
 
 extern __real_asm64_sys_read
 extern __real_asm64_sys_write
+extern __real_asm64_sys_pread
 extern __real_asm64_read
 extern __real_asm64_write_all
 
 global __wrap_asm64_sys_read
 global __wrap_asm64_sys_write
+global __wrap_asm64_sys_pread
 global __wrap_asm64_read
 global __wrap_asm64_write_all
 
@@ -179,6 +181,33 @@ __wrap_asm64_sys_read:
     rep  movsb
     ret
 
+; Fake pread: serves the script from the requested offset (RCX).
+__wrap_asm64_sys_pread:
+    CHECK_ALIGN
+    cmp  qword [fake], 0
+    je   __real_asm64_sys_pread
+    FAKE_PROLOGUE
+    mov  rax, [src_len]
+    sub  rax, rcx
+    jbe  .eof                   ; offset at or past the end
+    cmp  rax, rdx
+    jbe  .fit_n
+    mov  rax, rdx
+.fit_n:
+    cmp  rax, [chunk]
+    jbe  .fit_chunk
+    mov  rax, [chunk]
+.fit_chunk:
+    mov  rdi, rsi
+    mov  rsi, [src]
+    add  rsi, rcx
+    mov  rcx, rax
+    rep  movsb
+    ret
+.eof:
+    xor  eax, eax
+    ret
+
 _start:
 ; ---- write_all
     SCRIPT letters, 0, 3, 1
@@ -236,6 +265,30 @@ _start:
     FAIL -EIO
     CALL3 asm64_read_full, 0, buf, 8
     CHECK_EQ rax, -EIO, "read_full returns a read error"
+
+; ---- pread_full
+    SCRIPT letters, letters_len, 3, 1
+    CALL4 asm64_pread_full, 0, buf, 5, 4
+    CHECK_EQ rax, 5, "pread_full joins partial reads and retries EINTR"
+    lea  rdi, [buf]
+    lea  rsi, [letters + 4]
+    mov  edx, 5
+    call t_bytes_eq
+    CHECK_EQ32 eax, 1, "pread_full reads from the given offset"
+
+    SCRIPT letters, letters_len, 4, 0
+    CALL4 asm64_pread_full, 0, buf, 8, 7
+    CHECK_EQ rax, 3, "pread_full stops at end of file"
+    CALL4 asm64_pread_full, 0, buf, 8, 100
+    CHECK_EQ rax, 0, "pread_full past end of file returns 0"
+    mov  qword [sys_calls], 0
+    CALL4 asm64_pread_full, 0, buf, 0, 0
+    CHECK_EQ rax, 0, "pread_full with n = 0 returns 0"
+    CHECK_EQ qword [sys_calls], 0, "pread_full with n = 0 makes no system call"
+
+    FAIL -EIO
+    CALL4 asm64_pread_full, 0, buf, 8, 0
+    CHECK_EQ rax, -EIO, "pread_full returns a read error"
 
 ; ---- buffered reader
     SCRIPT lines, lines_len, 3, 1

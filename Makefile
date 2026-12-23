@@ -75,7 +75,8 @@ LIBTEST64_OBJS := $(addsuffix .o,$(LIBTESTS64)) $(HARNESS64_OBJ)
 # test_io replaces the system call wrappers with test doubles (ld --wrap) to
 # inject partial transfers, EINTR and errors, and to check stack alignment at
 # every call the library makes between its own modules.
-WRAP_IO := asm64_sys_read asm64_sys_write asm64_read asm64_write_all
+WRAP_IO := asm64_sys_read asm64_sys_write asm64_sys_pread asm64_read \
+           asm64_write_all
 $(BUILD)/tests/lib64/test_io: LDWRAP := $(addprefix --wrap=,$(WRAP_IO))
 
 OBJS32 := $(PROGRAM_OBJS) $(LIB_OBJS) $(LIBTEST_OBJS)
