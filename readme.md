@@ -9,8 +9,7 @@ the kernel directly (`int 0x80` or `syscall`), without a C library.
 The repository is a hands-on space for building clear mental models of how
 programs execute at the CPU level:
 
-- CPU registers and flags
-- instruction execution flow
+- CPU registers, flags and instruction execution
 - arithmetic and logic at the hardware level
 - control flow, loops and comparisons
 - function calls and calling conventions
@@ -24,8 +23,7 @@ regression suites and ELF checks verify both architectures.
 ## Prerequisites
 
 - Linux on x86-64 with IA-32 execution support (including WSL2)
-- NASM, GNU binutils and GNU Make
-- bash and coreutils for the tests
+- NASM, GNU binutils and GNU Make; bash, coreutils and Python 3 for tests
 
 On Ubuntu or Debian:
 
