@@ -1,0 +1,13 @@
+Usage: elfinspect [-hlSa] [--] FILE
+Display the headers of an ELF32 (i386) or ELF64 (x86-64) file.
+
+  -h          the ELF header
+  -l          the program headers, the stack and W+X segment summary
+  -S          the section headers
+  -a          all of the above (the default)
+  --          end of options; the next argument is the file
+  --help      display this help and exit
+
+Options can be combined, as in -hl. The file is only read, never loaded
+or executed. Exit status: 0 success, 1 invalid command line, 2 not a
+supported or well-formed ELF file or warnings reported, 3 I/O error.
