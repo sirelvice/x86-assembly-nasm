@@ -57,7 +57,11 @@ the x86-64 programs in `programs64/` and the tools in `tools/` (each
 - **Library linking:** every program is linked against its architecture's
   archive (`libasm32.a` or `libasm64.a`), and `ld`
   copies in only the archive members a program references. Self-contained
-  programs therefore contain no library code.
+  programs therefore contain no library code. The build keeps a list of each
+  archive's members (`build/lib/libasm32.members`, `libasm64.members`) and
+  rebuilds the archive from scratch when a library source is added, removed
+  or renamed, so no stale member survives. `tests/build/archive-members.sh`
+  checks this in a scratch copy of the tree.
 - **Build directory:** override it with `make BUILD=/some/dir`.
 
 ### Building one file by hand
@@ -112,8 +116,11 @@ passed to the program unchanged. `--out-file FILE` takes the expected stdout
 from a file, for output that is long or contains backslashes, and
 `--err-file FILE` the expected stderr. The tool tests are described in
 [hexdump.md](hexdump.md#testing) and [elfinspect.md](elfinspect.md#testing).
-Case files may create fixture files under
-`$WORK`, which the runner deletes at the end:
+`--in-file FILE` redirects stdin from an existing file instead of a copy of
+the input, for large or sparse fixtures. Case files may create fixture files
+under `$WORK`, which the runner deletes at the end. Files a failing case
+should leave for inspection go under `$ARTIFACTS`
+(`build/test-artifacts/`, or `$TEST_ARTIFACTS`), which the runner keeps:
 
 ```bash
 prog programs64/files/cat/main
@@ -235,8 +242,12 @@ before the x86-64 programs. Each binary must have:
 
 For programs that block on stdin, it also samples the live process's
 `/proc/PID/maps` and requires that no mapping is writable and executable and
-that `[stack]` is not executable. Programs that exit without reading stdin
-are reported as "not sampled".
+that `[stack]` is not executable. A program that exits normally before it
+can be sampled is reported as "not sampled" with its exit status, and so is
+a running program whose maps cannot be read; neither counts as verified.
+A program that cannot be executed (status 126 or 127) or that is killed by
+a signal before sampling fails. The summary counts binaries checked,
+sampled, not sampled and failed.
 
 Every source ends with:
 
@@ -255,10 +266,14 @@ assessment.
 `.github/workflows/ci.yml` runs on `ubuntu-24.04` for pushes to `main` and
 for pull requests. It installs `nasm`, then verifies that the runner can
 execute i386 binaries. If the runner cannot, the job fails; tests are not
-skipped and no emulator is used. After that it runs `make all` (both
-architectures), then each suite as its own step: `make progtest`,
-`make libtest`, `make progtest64`, `make libtest64` and `make tooltest`. It ends with
-`make elfcheck` and a rebuild from clean.
+skipped and no emulator is used. It then runs `make tooltest` on the clean
+tree, so a missing dependency of the tool tests fails the job instead of
+being hidden by an earlier build. After that it runs `make all` (both
+architectures), then each remaining suite as its own step: `make progtest`,
+`make libtest`, `make progtest64` and `make libtest64`. It ends with
+`make elfcheck`, the archive membership check and a rebuild from clean. When
+a step fails, `build/test-artifacts/` is uploaded as the
+`test-failure-artifacts` artifact.
 
 ## Shared routines and calling conventions
 

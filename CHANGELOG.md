@@ -6,6 +6,32 @@ yet.
 
 ## Unreleased
 
+### Independent review corrections (Phase 6)
+
+- P6-001: `make tooltest` now builds the ELF fixture inputs it needs
+  (i386 and x86-64 programs and library objects) and the tool test doubles,
+  so `make tooltest`, `make test64` and `make test` work from a clean tree.
+  CI runs the tool tests before `make all`.
+- P6-002: `hexdump -s 0` seeks to byte 0 of a seekable input even when an
+  inherited stdin was positioned elsewhere; without `-s`, input is read
+  from its current position.
+- P6-003: the hexdump reference implementation seeks or discards in 64 KiB
+  chunks instead of reading whole inputs, and the sparse 5 GiB fixture is
+  passed to the tool directly (`--in-file`) instead of being copied.
+- P6-004: `hexdump` no longer reads again after end of file during `-s`
+  skipping.
+- P6-005: failing elfinspect mutants are kept under
+  `build/test-artifacts/elfinspect-mutation/` with reproduction notes, and
+  CI uploads `build/test-artifacts/` when a job fails.
+- P6-006: documented SIGPIPE behaviour (shell status 141) and status 3 for
+  reported write failures; pipe tests for both tools.
+- P6-S01: library archives are rebuilt when a source is added, removed or
+  renamed, so no stale member remains; regression script
+  `tests/build/archive-members.sh`.
+- P6-S02: `make elfcheck` distinguishes unsampled programs from failures
+  and reports how many binaries were sampled.
+- P6-S03: `docs/elfinspect.md` lists the fields compared with GNU readelf.
+
 ### Documentation and presentation
 
 - Getting started guide (`docs/getting-started.md`), architecture overview

@@ -209,6 +209,13 @@ I/O errors end with the reason, as in
 output not yet written is discarded; output is buffered in 64 KiB blocks
 and flushed before each warning.
 
+Status 3 covers failures that a system call reports. Signals keep their
+default actions, so writing to a pipe whose reader has exited, as in
+`elfinspect -a big.elf | head -1`, raises SIGPIPE and ends the process
+without a message; shells report status 141 (128 + 13). If the process that
+starts `elfinspect` ignores SIGPIPE, the write fails with EPIPE instead and
+the tool reports `error: write failed: broken pipe` with status 3.
+
 ## Testing
 
 `make tooltest` runs `tests/tools/elfinspect.sh` (230 cases), with
@@ -225,21 +232,43 @@ expectations from three independent sources:
   every fatal check above, overflowing offsets and counts, and truncations
   at each structure. Each fixture is compared on stdout, stderr and exit
   status, and the valid ones with each option set.
-- **GNU readelf**: `readelf_check.py` compares the header fields, every
-  program header and every section header of 18 well-formed files with
-  `readelf -W`.
+- **GNU readelf**: `readelf_check.py` compares 18 well-formed files with
+  `readelf -W` on these fields only:
+  - header: class, type keyword, entry point, program and section header
+    offsets, flags, header size, program and section header entry sizes
+    and counts, and the section name table index (extended values are
+    compared as numbers);
+  - each program header: type, offset, virtual address, file size, memory
+    size, the set of R, W and E flags, and alignment;
+  - each section header: index, name, type, address, offset, size, the set
+    of known flag letters, and alignment.
+
+  It does not compare OS/ABI, ABI version, the machine text, the version
+  line, physical addresses, `+0x` suffixes for unknown flags, W+X markers
+  and their count, the stack summary, warnings, errors, the
+  `(from section 0)` notes, or malformed files; those rest on the golden
+  files and the reference implementation.
 
 The mutation suite, `mutate.py`, derives 200 mutants from each of 8 base
 files with a fixed seed (random bytes, boundary values in header and table
 fields, truncations, identification bytes) and compares each with the
 reference. A crash, any signal, a timeout or any difference fails the test;
-the failing mutant is kept for reproduction.
+each failing mutant is copied to
+`build/test-artifacts/elfinspect-mutation/` (or `$TEST_ARTIFACTS`) as
+`seed<S>-<base>-<n>.elf`, with a `.txt` file giving the seed, mutant
+number, option, expected and actual results and the commands that
+reproduce it. A passing run leaves nothing there, and CI uploads the
+directory when a job fails. A further case runs the suite against a
+deliberately wrong binary and checks that a mutant is retained after the
+inner runner exits.
 
 Other cases cover usage errors, missing and unreadable files, directories,
 FIFOs and devices, empty and non-ELF files, writing to `/dev/full`, and two
 builds linked with `ld --wrap` test doubles for `asm64_pread_full`
 (`tests/tools/elfinspect/pread_fault.asm`): one returns a short read, as for
-a file truncated while it is read, and one fails with EIO.
+a file truncated while it is read, and one fails with EIO. Three more cases
+write to a working pipe, a closed pipe and a closed pipe with SIGPIPE
+ignored.
 
 `make elfcheck` verifies the tool itself: static ELF64, no interpreter,
 non-executable stack and no W+X segment.
