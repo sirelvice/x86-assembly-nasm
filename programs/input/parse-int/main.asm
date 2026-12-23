@@ -1,99 +1,54 @@
-; Program: Convert input string to integer
+; Program: Convert an input line to a signed 32-bit integer
+;
+; Reads one line, converts it with parse_int32 and prints the value back
+; using format_int32 (via print_int32_line).
+;
+; Accepted input: an optional '+' or '-' followed by one or more digits,
+; nothing else, with a value in -2147483648 .. 2147483647.
+;
+; Concepts:
+; - ASCII to integer: value = value * 10 + (character - '0'), for each digit
+; - validation: every character must be a digit, so 'a' - '0' = 49 is never
+;   silently added as a "digit"
+; - overflow: the running value is checked after every digit, so input such
+;   as 4294967295 is rejected instead of wrapping around to -1
+; - parsing only the bytes of the line, never past its end
+;
+; See lib/x86/int32.asm for the conversion routines.
+;
+; Exit status: 0 success; 1 invalid number, value out of range, no input or
+; line too long; 3 read or write failure.
+;
+; Build: make  (see docs/build-and-test.md; this program links lib/x86)
 
-section .data
-    prompt db "Enter a number: ", 0
-    prompt_len equ $ - prompt
+%include "linux32.inc"
+%include "lib.inc"
 
-    msg db "Parsed = ", 0
-    newline db 10
-
-section .bss
-    buffer resb 10
+section .rodata
+    prompt      db "Enter a number: "
+    prompt_len  equ $ - prompt
+    label       db "Parsed = "
+    label_len   equ $ - label
 
 section .text
     global _start
 
 _start:
-    ; print prompt
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, prompt
-    mov edx, prompt_len
-    int 0x80
+    push prompt_len
+    push prompt
+    call write_or_die
+    add  esp, 8
 
-    ; read input
-    mov eax, 3
-    mov ebx, 0
-    mov ecx, buffer
-    mov edx, 10
-    int 0x80
+    ; read and convert one line; exits with an error message on bad input
+    call read_int32_or_die
 
-    ; convert string → integer
-    mov esi, buffer
-    xor eax, eax        ; result = 0
+    ; print "Parsed = <value>\n"
+    push eax
+    push label_len
+    push label
+    call print_int32_line
+    add  esp, 12
 
-convert_loop:
-    mov bl, [esi]
-
-    cmp bl, 10          ; newline?
-    je done_convert
-
-    sub bl, '0'         ; ASCII → number
-
-    imul eax, eax, 10
-    add eax, ebx
-
-    inc esi
-    jmp convert_loop
-
-done_convert:
-
-    ; ===== print result (reuse your logic) =====
-    mov esi, buffer
-    mov edi, 0
-
-convert_back:
-    mov edx, 0
-    mov ebx, 10
-    div ebx
-
-    add dl, '0'
-    mov [esi], dl
-
-    inc esi
-    inc edi
-
-    cmp eax, 0
-    jne convert_back
-
-    ; print "Parsed = "
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, msg
-    mov edx, 9
-    int 0x80
-
-print_loop:
-    cmp edi, 0
-    je done
-
-    dec esi
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, esi
-    mov edx, 1
-    int 0x80
-
-    dec edi
-    jmp print_loop
-
-done:
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, newline
-    mov edx, 1
-    int 0x80
-
-    mov eax, 1
-    xor ebx, ebx
-    int 0x80
+    mov  eax, SYS_EXIT
+    mov  ebx, EXIT_OK
+    int  0x80

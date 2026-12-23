@@ -129,20 +129,23 @@ run_one() {
         record "$id" "program not built: $current_bin"$'\n' ""
         return
     fi
+    # Each run is wrapped in a subshell with stderr discarded: GNU timeout
+    # re-raises a child's fatal signal, and bash would otherwise print
+    # "Segmentation fault" lines into the report. The status still shows it.
     case $mode in
     file)
-        timeout -k 1 "$TIMEOUT" sh -c 'exec "$0" <"$1" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" 2>/dev/null
+        ( timeout -k 1 "$TIMEOUT" sh -c 'exec "$0" <"$1" >"$2" 2>"$3"' \
+            "$current_bin" "$d/in" "$d/out" "$d/err" ) 2>/dev/null
         rc=$? ;;
     pipe)
-        timeout -k 1 "$TIMEOUT" sh -c 'cat "$1" | "$0" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" 2>/dev/null
+        ( timeout -k 1 "$TIMEOUT" sh -c 'cat "$1" | "$0" >"$2" 2>"$3"' \
+            "$current_bin" "$d/in" "$d/out" "$d/err" ) 2>/dev/null
         rc=$? ;;
     paced)
-        timeout -k 1 "$TIMEOUT" sh -c '
+        ( timeout -k 1 "$TIMEOUT" sh -c '
             { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$4"; done
               [ -z "$l" ] || printf "%s" "$l"; } <"$1" | "$0" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" 2>/dev/null
+            "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" ) 2>/dev/null
         rc=$? ;;
     *)
         echo "unknown mode '$mode' in $id" >&2

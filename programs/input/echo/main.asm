@@ -1,47 +1,61 @@
-; Program: Echo Input (read + print)
+; Program: Echo one line of input
+;
+; Prints a prompt, reads one line from standard input and writes it back
+; followed by a newline.
+;
+; Concepts:
+; - why a single `read` of N bytes is not "read a line": read returns
+;   whatever is available, which may be part of a line (slow terminal or
+;   writer), several lines (pipe or file), or nothing at all (end of input)
+; - using only the bytes that read actually returned
+; - bounded buffers: lines longer than LINE_MAX are rejected, not truncated,
+;   and are consumed completely so leftovers never reach the shell
+;
+; read_line (lib/x86/io.asm) does the buffering; read_line_or_die
+; (lib/x86/runtime.asm) turns its error results into messages.
+;
+; Exit status: 0 success; 1 no input or line longer than LINE_MAX bytes;
+; 3 read or write failure.
+;
+; Build: make  (see docs/build-and-test.md; this program links lib/x86)
 
-section .data
-    prompt db "Enter a number: ", 0
-    prompt_len equ $ - prompt
+%include "linux32.inc"
+%include "lib.inc"
 
-    newline db 10
+%define LINE_MAX 64
+
+section .rodata
+    prompt      db "Enter text: "
+    prompt_len  equ $ - prompt
 
 section .bss
-    buffer resb 10
+    line        resb LINE_MAX + 1   ; the line, plus room for the '\n' we add
 
 section .text
     global _start
 
 _start:
-    ; print prompt
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, prompt
-    mov edx, prompt_len
-    int 0x80
+    ; print prompt (its length excludes any terminator: no NUL is written)
+    push prompt_len
+    push prompt
+    call write_or_die
+    add  esp, 8
 
-    ; read input
-    mov eax, 3          ; sys_read
-    mov ebx, 0          ; stdin
-    mov ecx, buffer
-    mov edx, 10
-    int 0x80
+    ; read one line; EAX = its length (0 .. LINE_MAX)
+    push LINE_MAX
+    push line
+    call read_line_or_die
+    add  esp, 8
 
-    ; print what user typed
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, buffer
-    mov edx, 10
-    int 0x80
-
-    ; newline
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, newline
-    mov edx, 1
-    int 0x80
+    ; write the line back with a single trailing newline
+    mov  byte [line + eax], 10
+    inc  eax
+    push eax
+    push line
+    call write_or_die
+    add  esp, 8
 
     ; exit
-    mov eax, 1
-    xor ebx, ebx
-    int 0x80
+    mov  eax, SYS_EXIT
+    mov  ebx, EXIT_OK
+    int  0x80
