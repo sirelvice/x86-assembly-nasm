@@ -13,6 +13,10 @@ global asm64_parse_i64
 global asm64_parse_u64
 global asm64_format_i64
 global asm64_format_u64
+global asm64_format_hex
+
+section .rodata
+    hex_digits  db "0123456789abcdef"
 
 section .text
 
@@ -139,6 +143,41 @@ format_digits:
     mov  rdi, rsi
     mov  rsi, r9
     rep  movsb
+    ret
+
+; size_t asm64_format_hex(uint64_t v, size_t min_digits, char *buf)
+; Writes v in lowercase hexadecimal, without a prefix, zero-padded to at
+; least min_digits digits (values above 16 count as 16, 0 as 1). Returns the
+; length, at most 16. The text is not NUL-terminated.
+asm64_format_hex:
+    mov  rax, rdi
+    mov  ecx, 1                 ; significant digits, at least 1
+.count:
+    shr  rax, 4
+    jz   .counted
+    inc  ecx
+    jmp  .count
+.counted:
+    cmp  rsi, 16
+    jbe  .capped
+    mov  esi, 16
+.capped:
+    cmp  rcx, rsi
+    jae  .width
+    mov  rcx, rsi               ; pad to min_digits
+.width:
+    mov  rax, rcx               ; return value
+    lea  r8, [rdx+rcx]          ; one past the last digit
+    lea  r9, [hex_digits]
+.next:
+    dec  r8
+    mov  r10, rdi
+    and  r10d, 15
+    movzx r10d, byte [r9+r10]
+    mov  [r8], r10b
+    shr  rdi, 4
+    dec  rcx
+    jnz  .next
     ret
 
 section .note.GNU-stack noalloc noexec nowrite progbits

@@ -102,6 +102,7 @@ extern asm64_parse_i64      ; int    asm64_parse_i64(const char *s, size_t len, 
 extern asm64_parse_u64      ; int    asm64_parse_u64(const char *s, size_t len, uint64_t *out)
 extern asm64_format_i64     ; size_t asm64_format_i64(int64_t v, char *buf)
 extern asm64_format_u64     ; size_t asm64_format_u64(uint64_t v, char *buf)
+extern asm64_format_hex     ; size_t asm64_format_hex(uint64_t v, size_t min_digits, char *buf)
 ; lib/x86_64/sys.asm (raw system calls: result or negated errno)
 extern asm64_sys_read       ; ssize_t asm64_sys_read(int fd, void *buf, size_t n)
 extern asm64_sys_write      ; ssize_t asm64_sys_write(int fd, const void *buf, size_t n)

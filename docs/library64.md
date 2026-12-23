@@ -10,7 +10,7 @@ call numbers are in [include/linux64.inc](../include/linux64.inc).
 | `mem.asm` | `asm64_memcpy`, `asm64_memmove`, `asm64_memset`, `asm64_memcmp` |
 | `string.asm` | `asm64_strlen`, `asm64_strcmp`, `asm64_strncmp`, `asm64_strchr`, `asm64_memchr` |
 | `arith.asm` | `asm64_add_i64`, `asm64_sub_i64`, `asm64_mul_i64`, `asm64_div_i64` |
-| `int64.asm` | `asm64_parse_i64`, `asm64_parse_u64`, `asm64_format_i64`, `asm64_format_u64` |
+| `int64.asm` | `asm64_parse_i64`, `asm64_parse_u64`, `asm64_format_i64`, `asm64_format_u64`, `asm64_format_hex` |
 | `sys.asm` | `asm64_sys_read`, `asm64_sys_write`, `asm64_sys_open`, `asm64_sys_close`, `asm64_sys_lseek`, `asm64_sys_mmap`, `asm64_sys_munmap`, `asm64_exit` |
 | `io.asm` | `asm64_read`, `asm64_read_full`, `asm64_write_all` |
 | `bufio.asm` | `asm64_reader_init`, `asm64_reader_getc`, `asm64_read_line`, `asm64_writer_init`, `asm64_writer_write`, `asm64_writer_flush` |
@@ -156,6 +156,7 @@ int    asm64_parse_i64(const char *s, size_t len, int64_t *out);
 int    asm64_parse_u64(const char *s, size_t len, uint64_t *out);
 size_t asm64_format_i64(int64_t value, char *buf);
 size_t asm64_format_u64(uint64_t value, char *buf);
+size_t asm64_format_hex(uint64_t value, size_t min_digits, char *buf);
 ```
 
 - Parsing reads exactly `s[0..len)` (no NUL needed) and accepts an optional
@@ -167,6 +168,10 @@ size_t asm64_format_u64(uint64_t value, char *buf);
   `*out` is written only on success.
 - Formatting writes at most `ASM64_INT64_TEXT_MAX` (20) bytes, not
   NUL-terminated, and returns the length. The caller provides the room.
+- `asm64_format_hex` writes `value` in lowercase hexadecimal without a
+  prefix, zero-padded to at least `min_digits` digits. `min_digits` above
+  16 counts as 16 and 0 counts as 1, so the result is 1 to 16 bytes. It is
+  not NUL-terminated. `tools/hexdump` uses it for offsets and byte values.
 
 ## System call wrappers
 

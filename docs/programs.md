@@ -4,6 +4,8 @@
 
 - `programs/`: small focused i386 programs (listed below)
 - `programs64/`: x86-64 programs (listed below)
+- `tools/`: standalone x86-64 utilities; currently `hexdump`, see
+  [hexdump.md](hexdump.md)
 - `lib/x86/`: the `libasm32` library: memory and string routines, checked
   arithmetic, line input, integer parsing and formatting, and error
   reporting. See [library.md](library.md).
@@ -13,7 +15,7 @@
   (`linux32.inc`, `linux64.inc`) and the library interfaces (`asm32.inc`,
   `asm64.inc`)
 - `tests/`: program regression runner and cases (`tests/cases/`,
-  `tests/cases64/`), library unit tests (`tests/lib/`, `tests/lib64/`) and
+  `tests/cases64/`, `tests/tools/`), library unit tests (`tests/lib/`, `tests/lib64/`) and
   ELF checks
 - `docs/`: concept notes and build and test documentation
 - `workbench/`: scratch experiments. `exit.asm` also serves as the toolchain

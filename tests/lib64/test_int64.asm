@@ -44,6 +44,30 @@ __?SECT?__
     CHECK_EQ32 byte [text + 4 + %%n], 0xAA, %4
 %endmacro
 
+; HEX value, min_digits, "expected", "description"
+%macro HEX 4
+[section .rodata]
+%%e db %3
+%%n equ $ - %%e
+__?SECT?__
+    lea  rdi, [text]
+    mov  al, 0xAA
+    mov  ecx, 32
+    rep  stosb
+    mov  rdi, %1
+    mov  rsi, %2
+    lea  rdx, [text + 4]
+    CCALL asm64_format_hex
+    CHECK_EQ rax, %%n, %4
+    lea  rdi, [text + 4]
+    lea  rsi, [rel %%e]
+    mov  edx, %%n
+    call t_bytes_eq
+    CHECK_EQ32 eax, 1, %4
+    CHECK_EQ32 byte [text + 3], 0xAA, %4
+    CHECK_EQ32 byte [text + 4 + %%n], 0xAA, %4
+%endmacro
+
 section .bss
     value   resq 1
     text    resb 32
@@ -89,6 +113,16 @@ _start:
     FORMAT asm64_format_u64, 0, "0", "format_u64 0"
     FORMAT asm64_format_u64, 10, "10", "format_u64 10"
     FORMAT asm64_format_u64, -1, "18446744073709551615", "format_u64 UINT64_MAX"
+
+    HEX 0, 0, "0", "format_hex 0 has one digit"
+    HEX 0, 8, "00000000", "format_hex pads to min_digits"
+    HEX 0xab, 2, "ab", "format_hex uses lowercase"
+    HEX 0x5, 2, "05", "format_hex pads a single digit"
+    HEX 0x123, 2, "123", "format_hex does not truncate to min_digits"
+    HEX 0x100000000, 8, "100000000", "format_hex grows past 32 bits"
+    HEX -1, 8, "ffffffffffffffff", "format_hex UINT64_MAX"
+    HEX 0x1, 99, "0000000000000001", "format_hex caps padding at 16 digits"
+    HEX 0xfedcba9876543210, 1, "fedcba9876543210", "format_hex all digits"
 
     jmp  t_finish
 

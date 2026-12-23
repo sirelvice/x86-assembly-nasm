@@ -66,6 +66,9 @@ jobs:
       - name: Library unit tests (x86-64)
         run: make -j"$(nproc)" libtest64
 
+      - name: Tool tests (hexdump)
+        run: make tooltest
+
       - name: ELF verification
         run: make elfcheck
 
