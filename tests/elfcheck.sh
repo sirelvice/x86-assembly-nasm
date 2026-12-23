@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # ELF property checks for built programs.
 #
-# Usage: tests/elfcheck.sh BINARY...
+# Usage: tests/elfcheck.sh [--arch i386|x86_64] BINARY... [--arch ... BINARY...]
+#
+# --arch sets the expected architecture for the binaries after it (default
+# i386).
 #
 # Static checks (readelf), for every binary:
-#   - ELF32, machine Intel 80386, type EXEC
+#   - the class and machine of its architecture: ELF32 and Intel 80386, or
+#     ELF64 and Advanced Micro Devices X86-64; and type EXEC
+#   - statically linked: no PT_INTERP or PT_DYNAMIC header, so no C library
+#     or dynamic loader is involved
 #   - a PT_GNU_STACK header is present and is not executable
 #   - no PT_LOAD segment is both writable and executable
 #
@@ -20,7 +26,7 @@
 set -u
 
 if [ $# -lt 1 ]; then
-    echo "usage: $0 BINARY..." >&2
+    echo "usage: $0 [--arch i386|x86_64] BINARY..." >&2
     exit 2
 fi
 
@@ -72,16 +78,39 @@ runtime_check() {
     echo "     runtime: ok ($(printf '%s\n' "$maps" | wc -l) mappings, none W+X, [stack] $stack)"
 }
 
+arch=i386
+checked=0
 for bin in "$@"; do
+    case $bin in
+    --arch) arch_next=1; continue ;;
+    esac
+    if [ "${arch_next:-0}" = 1 ]; then
+        arch_next=0
+        case $bin in
+        i386)   arch=i386 ;;
+        x86_64) arch=x86_64 ;;
+        *) echo "unknown architecture '$bin'" >&2; exit 2 ;;
+        esac
+        continue
+    fi
+    case $arch in
+    i386)   want_class=ELF32; want_machine='Intel 80386' ;;
+    x86_64) want_class=ELF64; want_machine='Advanced Micro Devices X86-64' ;;
+    esac
+    checked=$((checked + 1))
     problems=()
     if ! readelf -hW "$bin" >"$WORK/h" 2>&1 || ! readelf -lW "$bin" >"$WORK/l" 2>&1; then
         echo "FAIL $bin: not a readable ELF file"
         failed=$((failed + 1))
         continue
     fi
-    grep -Eq '^ *Class: +ELF32$' "$WORK/h" || problems+=("class is not ELF32")
-    grep -Eq '^ *Machine: +Intel 80386$' "$WORK/h" || problems+=("machine is not Intel 80386")
+    grep -Eq "^ *Class: +$want_class\$" "$WORK/h" || problems+=("class is not $want_class")
+    grep -Eq "^ *Machine: +$want_machine\$" "$WORK/h" || problems+=("machine is not $want_machine")
     grep -Eq '^ *Type: +EXEC ' "$WORK/h" || problems+=("type is not EXEC")
+
+    if grep -Eq '^ *(INTERP|DYNAMIC) ' "$WORK/l"; then
+        problems+=("dynamically linked (PT_INTERP or PT_DYNAMIC present)")
+    fi
 
     stack_flags=$(segment_flags "$WORK/l" GNU_STACK)
     if [ -z "$stack_flags" ]; then
@@ -96,7 +125,7 @@ for bin in "$@"; do
     done < <(segment_flags "$WORK/l" LOAD)
 
     if [ ${#problems[@]} -eq 0 ]; then
-        echo "ok   $bin (GNU_STACK $stack_flags; LOAD $(segment_flags "$WORK/l" LOAD | tr '\n' ' '))"
+        echo "ok   $bin ($want_class; GNU_STACK $stack_flags; LOAD $(segment_flags "$WORK/l" LOAD | tr '\n' ' '))"
     else
         echo "FAIL $bin"
         printf '     - %s\n' "${problems[@]}"
@@ -106,5 +135,5 @@ for bin in "$@"; do
 done
 
 echo
-echo "$# binaries checked, $sampled sampled at runtime, $failed failed"
+echo "$checked binaries checked, $sampled sampled at runtime, $failed failed"
 [ "$failed" -eq 0 ]
