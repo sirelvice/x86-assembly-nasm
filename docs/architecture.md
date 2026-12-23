@@ -85,8 +85,8 @@ Programs talk to Linux directly:
 
 ## Memory management
 
-- The libraries never allocate memory or close descriptors. The caller allocates every buffer and reader or writer state
-  and passes its size.
+- The libraries never allocate memory or close descriptors. The caller
+  allocates every buffer and reader or writer state and passes its size.
 - Programs and tools use fixed buffers in `.bss`. Input is processed in
   bounded blocks or lines, so memory use does not depend on input size.
   `hexdump` is tested under a 4 MiB address-space limit.
@@ -102,8 +102,8 @@ The tools treat their input as untrusted:
 - **hexdump** validates every number on the command line (overflow
   included), reads in fixed chunks, and handles offsets past the end of the
   input, pipes and very large files.
-- **elfinspect** checks every offset, size, count and index against the
-  file size before reading, computes `offset + count * size` with overflow
+- **elfinspect** is designed to check each offset, size, count and index
+  against the file size before reading, computes `offset + count * size` with overflow
   detection, reads only checked ranges with `pread` into fixed buffers, and
   rejects or warns about malformed structures before using them. It never
   maps, loads or executes the file. See

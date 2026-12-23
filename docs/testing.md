@@ -55,7 +55,8 @@ is one case in one input mode. The runner reports runs.
 | elfinspect (`make tooltest`) | 230 | 230 |
 
 **Library unit tests** (`tests/run-lib.sh`). Each test program prints one
-line per check; ABI checks are included in these figures.
+line per check. The figures are individual checks (assertions), ABI checks
+included, across 10 test programs; they are not independent test cases.
 
 | Library | Test programs | Checks |
 | --- | --- | --- |
@@ -71,8 +72,9 @@ line per check; ABI checks are included in these figures.
 The elfinspect cases also use 146 fixture files: 144 written by
 `make_fixtures.py` plus two stripped copies.
 
-**ELF checks** (`make elfcheck`): 20 binaries (13 i386, 5 x86-64 programs
-and 2 tools), of which 5 are also sampled at run time.
+**ELF checks** (`make elfcheck`): 20 executables, the 18 example programs
+(13 i386, 5 x86-64) and the 2 tools, of which 5 are also sampled at run
+time.
 
 ## Limits of the verification
 
@@ -88,3 +90,6 @@ and 2 tools), of which 5 are also sampled at run time.
   exhaustive fuzzing.
 - The ELF checks cover memory permissions and static linking only. They are
   not a security assessment.
+- Passing tests show agreement with the documented behaviour on the cases
+  tested; they do not prove the absence of defects. The code and tests have
+  not yet had an independent technical review.
