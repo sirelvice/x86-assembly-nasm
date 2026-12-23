@@ -26,8 +26,8 @@
 | --- | --- |
 | assemble | `nasm -f elf32 -g -F dwarf -w+all -w+error -I include/ -o <obj> <src>` |
 | dependencies | `nasm <same flags> -M -MF <obj>.d -MT <obj> -MP <src>` |
-| library | `ar rcs build/lib/libx86.a build/lib/x86/*.o` |
-| link | `ld -m elf_i386 -o <program> <obj> build/lib/libx86.a` |
+| library | `ar rcs build/lib/libasm32.a build/lib/x86/*.o` |
+| link | `ld -m elf_i386 -o <program> <obj> build/lib/libasm32.a` |
 
 - **Output layout:** `programs/functions/division/multi_digit.asm` becomes
   `build/programs/functions/division/multi_digit`. The build tree mirrors the
@@ -42,7 +42,7 @@
   included files, so the build uses a separate `-M` pass.)
 - **Parallel builds:** `make -j` is safe; every rule creates its own output
   directory.
-- **Library linking:** every program is linked against `libx86.a`, and `ld`
+- **Library linking:** every program is linked against `libasm32.a`, and `ld`
   copies in only the archive members a program references. Self-contained
   programs therefore contain no library code.
 - **Build directory:** override it with `make BUILD=/some/dir`.
@@ -58,13 +58,14 @@ nasm -f elf32 main.asm -o main.o
 ld -m elf_i386 -o main main.o
 ```
 
-Programs that `%include "lib.inc"` need the include path and the library.
-Use `make` for those.
+Programs that `%include "asm32.inc"` need the include path and the library.
+Use `make` for those, or see [library.md](library.md#using-the-library).
 
 ## Regression tests
 
 ```bash
-make test                                  # everything
+make test                                  # program and library tests
+make progtest                              # program tests only
 tests/run.sh build calculator              # only cases whose id contains "calculator"
 TEST_TIMEOUT=10 tests/run.sh build         # longer per-run timeout (default 5 s)
 ```
@@ -113,6 +114,48 @@ t int-min --out 'Result = -2147483648\n'
 Variants are built under `build/test-variants/` with the same flags as
 `make`.
 
+## Library unit tests
+
+```bash
+make libtest
+```
+
+Each module of `libasm32` has a test program in `tests/lib/`
+(`test_mem.asm`, `test_string.asm`, `test_arith.asm`, `test_int32.asm`). They
+are linked with a small harness (`harness.asm`, `harness.inc`) that writes
+with raw system calls, so a broken library routine cannot hide its own
+failure. `tests/run-lib.sh` runs each one with stdin from `/dev/null` and a
+10 s timeout (`TEST_TIMEOUT`).
+
+A test program prints one line per check, `ok - ...` or `not ok - ...`, and
+exits with 0 only if every check passed. A program fails if it prints a
+`not ok` line, exits with another status, is killed by a signal or times
+out.
+
+What the checks cover:
+
+- **Calling convention:** every library call goes through the `CCALL` macro.
+  It loads canary values into `EBX`, `ESI`, `EDI` and `EBP` and junk into
+  `EAX`, `ECX` and `EDX`. After the call it checks that the canaries are
+  intact, that `ESP` is unchanged and that the direction flag is clear.
+  Each call adds a `calling convention: <routine>` check.
+- **Values:** normal cases, boundary values (`INT_MIN`, `INT_MAX`, empty
+  strings, single bytes) and every documented error status.
+- **Failure leaves outputs alone:** outputs are preset to a sentinel and
+  must still hold it after a failed call.
+- **Zero-length operations:** called with pointers to an inaccessible page,
+  so any access faults.
+- **Memory bounds:** destinations are surrounded by guard bytes that must
+  stay unchanged. Buffers are also placed so they end on the last byte of a
+  page that is followed by an inaccessible page (`mmap2` and `mprotect`).
+  Any read or write past the end then raises SIGSEGV and the test fails.
+- **memmove overlap:** both directions, adjacent regions and `dst == src`,
+  including copies that end at the page boundary.
+
+To add a check, call the routine with `CCALL` and assert the result with
+`CHECK_EQ` or `ASSERT` (see `tests/lib/harness.inc`). A new
+`tests/lib/test_<name>.asm` file is picked up by the Makefile automatically.
+
 ## ELF verification
 
 ```bash
@@ -147,17 +190,12 @@ assessment.
 `.github/workflows/ci.yml` runs on `ubuntu-24.04` for pushes to `main` and
 for pull requests. It installs `nasm`, then verifies that the runner can
 execute i386 binaries. If the runner cannot, the job fails; tests are not
-skipped and no emulator is used. After that it runs `make all`, `make test`,
-`make elfcheck`, and a rebuild from clean.
+skipped and no emulator is used. After that it runs `make all`, the program
+regression tests (`make progtest`), the library unit tests
+(`make libtest`), `make elfcheck`, and a rebuild from clean.
 
 ## Shared routines and calling convention
 
-`lib/x86/` holds the routines used by more than one program. Every routine
-follows the i386 System V (cdecl) convention:
-
-- arguments are pushed right to left;
-- the result is returned in `EAX`;
-- `EBX`, `ESI`, `EDI` and `EBP` are preserved.
-
-[include/lib.inc](../include/lib.inc) lists each routine with its C-style
-signature, return codes and exit statuses.
+`lib/x86/` is built into `libasm32.a`. Every routine follows the i386
+System V (cdecl) convention. [library.md](library.md) documents the
+convention, the error codes and every routine.
