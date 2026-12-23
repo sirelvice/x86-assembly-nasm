@@ -1,218 +1,160 @@
-; Program: Interactive Calculator (FIXED)
-section .data
-    prompt1   db "Enter first number: ", 0
-    p1_len    equ $ - prompt1
-    prompt2   db "Enter second number: ", 0
-    p2_len    equ $ - prompt2
-    prompt_op db "Enter operator (+ - * /): ", 0
-    op_len    equ $ - prompt_op
-    msg       db "Result = ", 0
-    msg_len   equ $ - msg
-    newline   db 10
+; Program: Interactive calculator (signed 32-bit, checked arithmetic)
+;
+; Reads two integers and an operator (+ - * /), one per line, and prints
+; "Result = <value>".
+;
+; Arithmetic is signed 32-bit and every operation is checked:
+; - add, sub, imul set the overflow flag (OF) when the true result does not
+;   fit in 32 bits; `jo` turns that into an error instead of a wrapped value
+; - idiv raises a divide error (SIGFPE) for a zero divisor and for
+;   INT_MIN / -1 (the quotient 2147483648 does not fit), so both cases are
+;   rejected before idiv runs
+; - the quotient is truncated toward zero; the remainder is discarded
+;
+; Register note: `cdq` sign-extends EAX into EDX, overwriting EDX. The
+; divisor therefore must not be in EDX; it is in EBX here.
+;
+; Operands are stored in memory (a_val, b_val) as they are read and loaded
+; into registers only after all input is done, so no system call or library
+; call can clobber them. interactive/main.asm shows the register-based
+; alternative.
+;
+; Exit status: 0 success; 1 invalid number, number out of range, invalid
+; operator, line too long or missing input; 2 overflow or division by zero;
+; 3 read or write failure. Errors are reported on stderr.
+;
+; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+
+%include "linux32.inc"
+%include "lib.inc"
+
+%define OP_LINE_MAX 8
+
+section .rodata
+    prompt1         db "Enter first number: "
+    p1_len          equ $ - prompt1
+    prompt2         db "Enter second number: "
+    p2_len          equ $ - prompt2
+    prompt_op       db "Enter operator (+ - * /): "
+    op_len          equ $ - prompt_op
+    msg             db "Result = "
+    msg_len         equ $ - msg
+
+    err_op          db "error: invalid operator", 10
+    err_op_len      equ $ - err_op
+    err_div0        db "error: division by zero", 10
+    err_div0_len    equ $ - err_div0
+    err_ovf         db "error: arithmetic overflow", 10
+    err_ovf_len     equ $ - err_ovf
 
 section .bss
-    buf1   resb 16
-    buf2   resb 16
-    op     resb 4
-    buffer resb 32
-    a_val  resd 1
-    b_val  resd 1
-    neg_flag resd 1
+    a_val    resd 1
+    b_val    resd 1
+    op_line  resb OP_LINE_MAX
 
 section .text
     global _start
 
 _start:
 
-; ===== PRINT PROMPT 1 =====
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, prompt1
-    mov edx, p1_len
-    int 0x80
+; ===== FIRST NUMBER =====
+    push p1_len
+    push prompt1
+    call write_or_die
+    add  esp, 8
+    call read_int32_or_die      ; exits with a message on invalid input
+    mov  [a_val], eax
 
-; ===== READ FIRST NUMBER =====
-    mov eax, 3
-    mov ebx, 0
-    mov ecx, buf1
-    mov edx, 16
-    int 0x80
+; ===== SECOND NUMBER =====
+    push p2_len
+    push prompt2
+    call write_or_die
+    add  esp, 8
+    call read_int32_or_die
+    mov  [b_val], eax
 
-; ===== CONVERT BUF1 TO INTEGER =====
-    mov esi, buf1
-    xor eax, eax
-.conv1:
-    mov cl, [esi]
-    cmp cl, 10
-    je  .done1
-    cmp cl, 13
-    je  .done1
-    sub cl, '0'
-    movzx ecx, cl
-    imul eax, eax, 10
-    add  eax, ecx
-    inc  esi
-    jmp  .conv1
-.done1:
-    mov [a_val], eax
+; ===== OPERATOR =====
+    push op_len
+    push prompt_op
+    call write_or_die
+    add  esp, 8
+    push OP_LINE_MAX
+    push op_line
+    call read_line_or_die       ; EAX = line length
+    add  esp, 8
+    cmp  eax, 1                 ; the line must be exactly one character
+    jne  bad_operator
 
-; ===== PRINT PROMPT 2 =====
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, prompt2
-    mov edx, p2_len
-    int 0x80
-
-; ===== READ SECOND NUMBER =====
-    mov eax, 3
-    mov ebx, 0
-    mov ecx, buf2
-    mov edx, 16
-    int 0x80
-
-; ===== CONVERT BUF2 TO INTEGER =====
-    mov esi, buf2
-    xor eax, eax
-.conv2:
-    mov cl, [esi]
-    cmp cl, 10
-    je  .done2
-    cmp cl, 13
-    je  .done2
-    sub cl, '0'
-    movzx ecx, cl
-    imul eax, eax, 10
-    add  eax, ecx
-    inc  esi
-    jmp  .conv2
-.done2:
-    mov [b_val], eax
-
-; ===== PRINT OPERATOR PROMPT =====
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, prompt_op
-    mov edx, op_len
-    int 0x80
-
-; ===== READ OPERATOR =====
-    mov eax, 3
-    mov ebx, 0
-    mov ecx, op
-    mov edx, 4
-    int 0x80
-
-; ===== ALL I/O DONE — NOW load values safely =====
-    mov al,  [op]          ; operator character
-    mov ecx, [a_val]       ; a
-    mov edx, [b_val]       ; b
+; ===== ALL INPUT DONE: load values =====
+    mov  cl,  [op_line]         ; operator character
+    mov  eax, [a_val]           ; a
+    mov  ebx, [b_val]           ; b
 
 ; ===== DISPATCH =====
-    cmp al, '+'
-    je  do_add
-    cmp al, '-'
-    je  do_sub
-    cmp al, '*'
-    je  do_mul
-    cmp al, '/'
-    je  do_div
-    jmp exit_program
+    cmp  cl, '+'
+    je   do_add
+    cmp  cl, '-'
+    je   do_sub
+    cmp  cl, '*'
+    je   do_mul
+    cmp  cl, '/'
+    je   do_div
+    jmp  bad_operator
 
 do_add:
-    mov eax, ecx
-    add eax, edx
-    jmp print_result
+    add  eax, ebx
+    jo   overflow
+    jmp  print_result
 
 do_sub:
-    mov eax, ecx
-    sub eax, edx
-    jmp print_result
+    sub  eax, ebx
+    jo   overflow
+    jmp  print_result
 
 do_mul:
-    mov eax, ecx
-    imul eax, edx
-    jmp print_result
+    imul eax, ebx               ; two-operand imul sets OF on truncation
+    jo   overflow
+    jmp  print_result
 
 do_div:
-    cmp edx, 0
-    je  exit_program
-    mov eax, ecx
-    cdq
-    idiv edx
-    jmp print_result
+    test ebx, ebx
+    jz   division_by_zero
+    cmp  ebx, -1
+    jne  .divide
+    cmp  eax, 0x80000000        ; INT_MIN / -1 overflows
+    je   overflow
+.divide:
+    cdq                         ; EDX:EAX = sign-extended a (overwrites EDX)
+    idiv ebx                    ; EAX = quotient, EDX = remainder
 
 ; ===== PRINT RESULT =====
-; On entry: eax = result
+; On entry: EAX = result
 print_result:
-    ; --- handle negative ---
-    mov dword [neg_flag], 0
-    cmp eax, 0
-    jge .build_digits
-    neg eax
-    mov dword [neg_flag], 1
+    push eax
+    push msg_len
+    push msg
+    call print_int32_line
+    add  esp, 12
 
-.build_digits:
-    ; Write digits into buffer[] LSB-first
-    mov edi, buffer        ; write pointer
-    mov ecx, 0             ; digit count
-.digit_loop:
-    xor edx, edx
-    push ecx               ; save count across div (div trashes edx, ecx ok)
-    mov ecx, 10
-    div ecx                ; eax=quot, edx=remainder
-    pop ecx
-    add dl, '0'
-    mov [edi], dl
-    inc edi
-    inc ecx
-    cmp eax, 0
-    jne .digit_loop
+    mov  eax, SYS_EXIT
+    mov  ebx, EXIT_OK
+    int  0x80
 
-    ; append '-' sign if negative
-    cmp dword [neg_flag], 1
-    jne .print_label
-    mov byte [edi], '-'
-    inc edi
-    inc ecx
+; ===== ERRORS (die does not return) =====
+bad_operator:
+    push EXIT_INPUT
+    push err_op_len
+    push err_op
+    call die
 
-.print_label:
-    ; print "Result = "
-    push ecx               ; save digit count
-    push edi               ; save end pointer
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, msg
-    mov edx, msg_len
-    int 0x80
-    pop edi                ; restore end pointer
-    pop ecx                ; restore digit count
+division_by_zero:
+    push EXIT_ARITH
+    push err_div0_len
+    push err_div0
+    call die
 
-.print_loop:
-    cmp ecx, 0
-    je  .print_done
-    dec edi                ; point to next digit (reverse order)
-    push ecx
-    push edi
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, edi
-    mov edx, 1
-    int 0x80
-    pop edi
-    pop ecx
-    dec ecx
-    jmp .print_loop
-
-.print_done:
-    ; print newline
-    mov eax, 4
-    mov ebx, 1
-    mov ecx, newline
-    mov edx, 1
-    int 0x80
-    jmp exit_program
-
-exit_program:
-    mov eax, 1
-    xor ebx, ebx
-    int 0x80
+overflow:
+    push EXIT_ARITH
+    push err_ovf_len
+    push err_ovf
+    call die

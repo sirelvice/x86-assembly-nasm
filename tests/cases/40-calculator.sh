@@ -34,8 +34,8 @@ calculator_cases() {
     t empty-first   --in '\n2\n+\n'     --out "$P1" --err "$E_NUM" --rc 1
     t first-out-of-range --in '2147483648\n1\n+\n' --out "$P1" --err "$E_RANGE" --rc 1
     t wraparound-rejected --in '4294967295\n1\n+\n' --out "$P1" --err "$E_RANGE" --rc 1
-    t too-long-first --in-gen 'printf "%018d\n1\n+\n" 123456789012345678; printf "%040d\n" 0' \
-                    --out "$P1" --err "$E_LONG" --rc 1
+    t eighteen-digits --in '123456789012345678\n1\n+\n' --out "$P1" --err "$E_RANGE" --rc 1
+    t too-long-first --in-gen 'printf "%040d\n1\n+\n" 1' --out "$P1" --err "$E_LONG" --rc 1
     t too-long-5000 --in-gen 'printf "%05000d\n1\n+\n" 1' --out "$P1" --err "$E_LONG" --rc 1
     t embedded-nul  --in '1\0002\n1\n+\n' --out "$P1" --err "$E_NUM" --rc 1 --modes 'file pipe'
 
