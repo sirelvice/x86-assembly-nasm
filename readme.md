@@ -7,19 +7,20 @@ calls the kernel directly (`int 0x80` or `syscall`) and links statically
 without a C library. The repository started as a set of learning exercises
 and is organized and tested as a small toolkit.
 
+**New here?** Follow the [Getting started guide](docs/getting-started.md).
+
 ## Contents
 
-- **Programs:** focused i386 and x86-64 programs on registers, flags,
-  arithmetic, control flow, calling conventions, stack frames, input
-  parsing, file I/O and memory mapping.
+- **18 example programs** (13 i386, 5 x86-64): registers, arithmetic, control
+  flow, calling conventions, input parsing, file I/O and memory mapping.
 - **libasm32 and libasm64:** static libraries with memory and string
   routines, checked arithmetic, integer parsing and formatting, system call
   wrappers, reliable and buffered I/O, and error reporting.
 - **hexdump:** a hex viewer with start offset, length and row width
   options, for files and pipes, in fixed memory.
 - **elfinspect:** an ELF32/i386 and ELF64/x86-64 header inspector that
-  validates every offset, size and index before reading and reports W+X
-  segments and the stack setting.
+  checks offsets, sizes and indexes against the file before reading them and
+  reports W+X segments and the stack setting.
 - **Verification:** program, library, ABI, fault-injection, reference and
   mutation tests and ELF permission checks, run in CI on every pull request.
 
@@ -27,7 +28,7 @@ and is organized and tested as a small toolkit.
 
 - Linux on x86-64 with IA-32 execution support (including WSL2)
 - NASM, GNU binutils and GNU Make; bash, coreutils and Python 3 for tests
-  (on Ubuntu or Debian: `sudo apt-get install nasm binutils make`)
+  (installation steps are in the Getting started guide)
 
 ## Quick start
 
@@ -43,16 +44,15 @@ build/tools/elfinspect -l /bin/true
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md): a step-by-step first tour
 - [Architecture](docs/architecture.md): layout, libraries, system calls, build
 - [Programs](docs/programs.md): each program, exit statuses and limitations
 - [libasm32](docs/library.md) and [libasm64](docs/library64.md): calling
   conventions, error codes and every routine
 - [hexdump](docs/hexdump.md) and [elfinspect](docs/elfinspect.md): usage,
   output, validation and limitations
-- [Building](docs/build-and-test.md) and [testing](docs/testing.md):
-  requirements, test runners, verification layers and CI
-- [Assembly language basics](docs/assembly-basics.md) and the
-  [changelog](CHANGELOG.md)
+- [Building](docs/build-and-test.md), [testing](docs/testing.md): runners, layers, CI
+- [Assembly basics](docs/assembly-basics.md), [changelog](CHANGELOG.md)
 
 ## License
 

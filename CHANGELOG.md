@@ -8,8 +8,9 @@ yet.
 
 ### Documentation and presentation
 
-- Architecture overview (`docs/architecture.md`) and testing overview with
-  verified counts (`docs/testing.md`); README revised with a CI badge.
+- Getting started guide (`docs/getting-started.md`), architecture overview
+  (`docs/architecture.md`) and testing overview with verified counts
+  (`docs/testing.md`); README revised with a CI badge.
 
 ### elfinspect (PR #6)
 
