@@ -218,7 +218,7 @@ the tool reports `error: write failed: broken pipe` with status 3.
 
 ## Testing
 
-`make tooltest` runs `tests/tools/elfinspect.sh` (230 cases), with
+`make tooltest` runs `tests/tools/elfinspect.sh` (234 cases), with
 expectations from three independent sources:
 
 - **Golden files** for two executables built byte by byte (`tiny32` and
