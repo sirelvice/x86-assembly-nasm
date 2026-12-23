@@ -1,15 +1,15 @@
 ; lib/x86/io.asm - bounded line input and complete output (Linux i386).
 ;
-; Calling convention: cdecl, see include/lib.inc.
+; Calling convention: cdecl, see include/asm32.inc.
 
-%define LIB_IMPLEMENTATION
+%define ASM32_IMPLEMENTATION
 %include "linux32.inc"
-%include "lib.inc"
+%include "asm32.inc"
 
 %define RL_BUFSIZE 4096
 
-global read_line
-global write_all
+global asm32_read_line
+global asm32_write_all
 
 section .bss
     rl_buf  resb RL_BUFSIZE     ; bytes received from stdin, not yet consumed
@@ -19,7 +19,7 @@ section .bss
 
 section .text
 
-; int read_line(char *dst, int cap)
+; int asm32_read_line(char *dst, int cap)
 ;
 ; Reads the next line from stdin into dst, without its terminator. A line
 ; ends at "\n" or "\r\n", or at end of input. A '\r' not followed by '\n' is
@@ -31,15 +31,15 @@ section .text
 ;
 ; Returns:
 ;   >= 0         length of the line stored in dst
-;   RL_EOF       end of input reached before any byte of a line
-;   RL_TOO_LONG  the line had more than cap bytes; the whole line, up to and
+;   ASM32_RL_EOF       end of input reached before any byte of a line
+;   ASM32_RL_TOO_LONG  the line had more than cap bytes; the whole line, up to and
 ;                including its terminator, has been consumed
-;   RL_IO_ERROR  read() failed
+;   ASM32_RL_IO_ERROR  read() failed
 ;
 ; Frame: [ebp+8] dst, [ebp+12] cap,
 ;        [ebp-16] too_long, [ebp-20] cr_pending, [ebp-24] got_byte.
 ; ESI counts stored bytes, EDI holds dst.
-read_line:
+asm32_read_line:
     push ebp
     mov  ebp, esp
     push ebx
@@ -119,13 +119,13 @@ read_line:
     mov  eax, esi
     jmp  .return
 .return_eof:
-    mov  eax, RL_EOF
+    mov  eax, ASM32_RL_EOF
     jmp  .return
 .return_too_long:
-    mov  eax, RL_TOO_LONG
+    mov  eax, ASM32_RL_TOO_LONG
     jmp  .return
 .io_error:
-    mov  eax, RL_IO_ERROR
+    mov  eax, ASM32_RL_IO_ERROR
 .return:
     add  esp, 12
     pop  edi
@@ -135,7 +135,7 @@ read_line:
     ret
 
 ; Store DL at dst[ESI] if fewer than cap bytes are stored, otherwise set
-; too_long. Called from inside read_line, so EBP is read_line's frame.
+; too_long. Called from inside asm32_read_line, so EBP is asm32_read_line's frame.
 .store:
     cmp  esi, [ebp+12]
     jae  .store_full
@@ -146,11 +146,11 @@ read_line:
     mov  dword [ebp-16], 1
     ret
 
-; int write_all(int fd, const void *buf, int len)
+; int asm32_write_all(int fd, const void *buf, int len)
 ;
 ; Writes all len bytes, continuing after partial writes and retrying on EINTR.
 ; Returns 0 on success or a negative errno. len <= 0 writes nothing.
-write_all:
+asm32_write_all:
     push ebp
     mov  ebp, esp
     push ebx

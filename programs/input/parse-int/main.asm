@@ -1,7 +1,7 @@
 ; Program: Convert an input line to a signed 32-bit integer
 ;
-; Reads one line, converts it with parse_int32 and prints the value back
-; using format_int32 (via print_int32_line).
+; Reads one line, converts it with asm32_parse_int32 and prints the value back
+; using asm32_format_int32 (via asm32_print_int32_line).
 ;
 ; Accepted input: an optional '+' or '-' followed by one or more digits,
 ; nothing else, with a value in -2147483648 .. 2147483647.
@@ -19,10 +19,10 @@
 ; Exit status: 0 success; 1 invalid number, value out of range, no input or
 ; line too long; 3 read or write failure.
 ;
-; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+; Build: make  (see docs/build-and-test.md; this program links libasm32.a)
 
 %include "linux32.inc"
-%include "lib.inc"
+%include "asm32.inc"
 
 section .rodata
     prompt      db "Enter a number: "
@@ -36,21 +36,21 @@ section .text
 _start:
     push prompt_len
     push prompt
-    call write_or_die
+    call asm32_write_or_die
     add  esp, 8
 
     ; read and convert one line; exits with an error message on bad input
-    call read_int32_or_die
+    call asm32_read_int32_or_die
 
     ; print "Parsed = <value>\n"
     push eax
     push label_len
     push label
-    call print_int32_line
+    call asm32_print_int32_line
     add  esp, 12
 
     mov  eax, SYS_EXIT
-    mov  ebx, EXIT_OK
+    mov  ebx, ASM32_EXIT_OK
     int  0x80
 
 ; Mark the stack non-executable. Without this note ld emits no PT_GNU_STACK

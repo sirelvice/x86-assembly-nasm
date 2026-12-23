@@ -19,12 +19,12 @@
 ; To try other values, edit A_VALUE / B_VALUE below or override them when
 ; assembling (nasm ... -DA_VALUE=20 -DB_VALUE=12).
 ;
-; Build: make  (see docs/build-and-test.md; this program links lib/x86)
+; Build: make  (see docs/build-and-test.md; this program links libasm32.a)
 ;
 ; Run:
 ;   build/programs/control-flow/compare-integers/main
 
-%include "lib.inc"
+%include "asm32.inc"
 
 %ifndef A_VALUE
 %define A_VALUE 12
@@ -91,7 +91,7 @@ print_difference:
     push dword [diff]
     push diff_label_len
     push diff_label
-    call print_uint32_line      ; lib/x86/runtime.asm
+    call asm32_print_uint32_line      ; lib/x86/runtime.asm
     add esp, 12
     jmp exit_program
 

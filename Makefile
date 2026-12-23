@@ -7,8 +7,8 @@
 #
 # Every program is built from <dir>/<name>.asm to $(BUILD)/<dir>/<name>, so
 # programs that share a file name (main.asm) never collide. Shared routines in
-# lib/x86/ are collected into a static archive; ld copies in only the members a
-# program actually references.
+# lib/x86/ are collected into the static archive libasm32.a; ld copies in only
+# the members a program actually references.
 
 NASM ?= nasm
 LD   ?= ld
@@ -25,7 +25,7 @@ LIB_SRCS     := $(sort $(wildcard lib/x86/*.asm))
 PROGRAMS     := $(patsubst %.asm,$(BUILD)/%,$(PROGRAM_SRCS))
 PROGRAM_OBJS := $(addsuffix .o,$(PROGRAMS))
 LIB_OBJS     := $(patsubst %.asm,$(BUILD)/%.o,$(LIB_SRCS))
-LIB_ARCHIVE  := $(if $(LIB_OBJS),$(BUILD)/lib/libx86.a)
+LIB_ARCHIVE  := $(if $(LIB_OBJS),$(BUILD)/lib/libasm32.a)
 DEPS         := $(PROGRAM_OBJS:.o=.d) $(LIB_OBJS:.o=.d)
 
 MAKEFLAGS += --no-builtin-rules
