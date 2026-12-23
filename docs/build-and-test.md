@@ -117,10 +117,15 @@ from a file, for output that is long or contains backslashes, and
 `--err-file FILE` the expected stderr. The tool tests are described in
 [hexdump.md](hexdump.md#testing) and [elfinspect.md](elfinspect.md#testing).
 `--in-file FILE` redirects stdin from an existing file instead of a copy of
-the input, for large or sparse fixtures. Case files may create fixture files
-under `$WORK`, which the runner deletes at the end. Files a failing case
-should leave for inspection go under `$ARTIFACTS`
-(`build/test-artifacts/`, or `$TEST_ARTIFACTS`), which the runner keeps:
+the input, for large or sparse fixtures; the file may be empty. A missing,
+unreadable or non-regular `--in-file`, `--out-file` or `--err-file`, a
+failing `--in-gen` command, or an input producer that fails during a pipe or
+paced run is a harness failure, reported in every mode of the case. Case
+files may create fixture files under `$WORK`, which the runner deletes at
+the end. Files a failing case should leave for inspection go under
+`$ARTIFACTS` (`build/test-artifacts/`, or `$TEST_ARTIFACTS`; a relative
+`TEST_ARTIFACTS` is taken from the directory the runner is started in),
+which the runner keeps:
 
 ```bash
 prog programs64/files/cat/main
@@ -242,11 +247,14 @@ before the x86-64 programs. Each binary must have:
 
 For programs that block on stdin, it also samples the live process's
 `/proc/PID/maps` and requires that no mapping is writable and executable and
-that `[stack]` is not executable. A program that exits normally before it
-can be sampled is reported as "not sampled" with its exit status, and so is
-a running program whose maps cannot be read; neither counts as verified.
-A program that cannot be executed (status 126 or 127) or that is killed by
-a signal before sampling fails. The summary counts binaries checked,
+that `[stack]` is not executable. The sampler, `tests/runtime_sample.py`,
+uses the process's actual termination information rather than a shell
+status, which cannot tell `exit(141)` from SIGPIPE. A program that exits
+normally before it can be sampled is reported as "not sampled" with its
+exit status, whatever that status is, and so is a running program whose maps
+cannot be read; neither counts as verified. A program that cannot be
+executed (`execve` fails) or that is terminated by a signal before sampling
+fails. The summary counts binaries checked,
 sampled, not sampled and failed.
 
 Every source ends with:

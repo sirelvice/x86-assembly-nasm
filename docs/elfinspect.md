@@ -260,7 +260,9 @@ number, option, expected and actual results and the commands that
 reproduce it. A passing run leaves nothing there, and CI uploads the
 directory when a job fails. A further case runs the suite against a
 deliberately wrong binary and checks that a mutant is retained after the
-inner runner exits.
+inner runner exits, with an absolute and with a relative `TEST_ARTIFACTS`.
+Earlier evidence is removed only when the mutation case itself runs; a
+further case checks that a filtered run that skips it keeps the evidence.
 
 Other cases cover usage errors, missing and unreadable files, directories,
 FIFOs and devices, empty and non-ELF files, writing to `/dev/full`, and two

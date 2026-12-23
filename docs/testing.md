@@ -52,7 +52,8 @@ is one case in one input mode. The runner reports runs.
 | i386 programs (`make progtest`) | 155 | 365 |
 | x86-64 programs (`make progtest64`) | 48 | 77 |
 | hexdump (`make tooltest`) | 100 | 108 |
-| elfinspect (`make tooltest`) | 234 | 234 |
+| elfinspect (`make tooltest`) | 236 | 236 |
+| test infrastructure (`make tooltest`) | 3 | 3 |
 
 **Library unit tests** (`tests/run-lib.sh`). Each test program prints one
 line per check. The figures are individual checks (assertions), ABI checks
@@ -78,6 +79,14 @@ The elfinspect cases also use 146 fixture files: 144 written by
 (13 i386, 5 x86-64) and the 2 tools. 5 were sampled at run time; the
 other 15 exited before sampling and are reported as not sampled, so their
 runtime mappings were not checked.
+
+**Test infrastructure** (`tests/tools/harness.sh`): one case runs the
+runner on 18 nested runs (missing, unreadable, directory, failing generator,
+empty and missing expected-output fixtures, each in three modes), one on 2
+runs with a failing input producer, and one runs `make elfcheck`'s checks on
+7 purpose-built binaries (normal exits 0, 126, 127 and 141, SIGPIPE, not
+executable, and one that blocks and is sampled). Where privileges let the
+"unreadable" fixture be opened, that case is expected to run normally.
 
 **Archive membership** (`tests/build/archive-members.sh`): 4 checks that
 `libasm64.a` matches its sources initially and after a source is added,

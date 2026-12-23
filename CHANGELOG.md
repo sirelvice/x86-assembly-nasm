@@ -31,6 +31,17 @@ yet.
 - P6-S02: `make elfcheck` distinguishes unsampled programs from failures
   and reports how many binaries were sampled.
 - P6-S03: `docs/elfinspect.md` lists the fields compared with GNU readelf.
+- P6C-001: `tests/run.sh` treats a missing or unusable input or expected
+  output fixture, a failing `--in-gen` command and a failing input producer
+  as harness failures in every mode; before, a missing `--in-file` could
+  pass in pipe and paced modes.
+- P6C-002: a relative `TEST_ARTIFACTS` is resolved against the calling
+  directory, and retained mutants are removed only when the mutation case
+  runs, so filtered runs keep earlier evidence.
+- P6C-003: `make elfcheck` samples programs with `tests/runtime_sample.py`,
+  which uses actual termination information; a normal exit with any status,
+  including 126, 127 and 141, is "not sampled", and signals and failed
+  execution fail. Regression cases in `tests/tools/harness.sh`.
 
 ### Documentation and presentation
 
