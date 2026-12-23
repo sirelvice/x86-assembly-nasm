@@ -2,18 +2,24 @@
 
 ## Repository layout
 
-- `programs/`: small focused assembly programs (listed below)
+- `programs/`: small focused i386 programs (listed below)
+- `programs64/`: x86-64 programs (listed below)
 - `lib/x86/`: the `libasm32` library: memory and string routines, checked
   arithmetic, line input, integer parsing and formatting, and error
   reporting. See [library.md](library.md).
-- `include/`: Linux i386 system call constants and the library interface
-- `tests/`: program regression runner and cases, library unit tests
-  (`tests/lib/`) and ELF checks
+- `lib/x86_64/`: the `libasm64` library for x86-64, which adds file,
+  memory-mapping and buffered I/O routines. See [library64.md](library64.md).
+- `include/`: Linux system call constants for each architecture
+  (`linux32.inc`, `linux64.inc`) and the library interfaces (`asm32.inc`,
+  `asm64.inc`)
+- `tests/`: program regression runner and cases (`tests/cases/`,
+  `tests/cases64/`), library unit tests (`tests/lib/`, `tests/lib64/`) and
+  ELF checks
 - `docs/`: concept notes and build and test documentation
 - `workbench/`: scratch experiments. `exit.asm` also serves as the toolchain
   smoke test.
 
-## Programs
+## i386 programs
 
 Each program is built from `<dir>/<name>.asm` to `build/<dir>/<name>`.
 
@@ -42,6 +48,21 @@ purpose: they show raw system calls and inline arithmetic without the
 library. `expression` uses the library only for output and keeps its
 `jo` checks inline, because the overflow flag is its subject.
 
+## x86-64 programs
+
+These are in `programs64/` and are built to `build/programs64/`.
+
+| Program | Usage | What it teaches |
+| --- | --- | --- |
+| `args` | `args [ARG]...`: prints argc and each argument | the initial process stack, argc and argv, buffered output |
+| `functions/factorial` | `factorial N`: N! for N from 0 to 1000 (overflow above 20) | recursion, stack frames, 16-byte stack alignment, checked multiplication |
+| `files/cat` | `cat PATH`: copies a file to stdout | open, read, write, close; partial writes; errno messages |
+| `files/mmap-count` | `mmap-count PATH`: prints byte and line counts | lseek, mmap, munmap and who releases what |
+| `input/sum` | sums integers from stdin, one per line | buffered line input, 64-bit parsing, checked addition |
+
+`factorial` checks the stack alignment in every frame and exits with status
+4 if it is ever wrong; that would be a bug in the program.
+
 ## Exit statuses
 
 | Status | Meaning |
@@ -55,7 +76,8 @@ Errors are reported as one `error: ...` line on stderr.
 
 ## Known limitations
 
-- Integers are signed 32-bit. The calculators perform one operation per
+- Integers are signed 32-bit in the i386 programs and 64-bit in the x86-64
+  programs. The calculators perform one operation per
   run. Division truncates toward zero and discards the remainder.
 - Numbers must be an optional sign followed by digits, with no spaces.
   Input lines are limited to 32 bytes for numbers and 64 bytes for `echo`.
@@ -70,3 +92,5 @@ Errors are reported as one `error: ...` line on stderr.
 - The automated tests approximate terminal input by writing one line at a
   time into a pipe. Behaviour on a real terminal was checked manually with
   `script(1)`, not in the automated suite.
+- The x86-64 file programs read regular files. `mmap-count` gets the size
+  with `lseek`, so it is not meant for pipes or devices.
