@@ -13,8 +13,6 @@ explicit instructions such as:
 - `cmp` (compare)
 - `jmp` (jump)
 
----
-
 ## Where Assembly is Used Today
 
 Even though most applications use high-level languages, assembly is still
@@ -25,8 +23,6 @@ important in:
 - Performance-critical code (crypto, codecs)
 - Reverse engineering and security research
 - Device drivers and hardware interaction
-
----
 
 ## VS Code and Assembly
 
@@ -44,8 +40,6 @@ Yes. VS Code allows you to:
 - Debug with tools like `gdb`
 
 VS Code itself does not execute assembly; it uses system tools.
-
----
 
 ## Building and Running (Linux / WSL)
 

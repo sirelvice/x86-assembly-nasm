@@ -1,5 +1,9 @@
 # Building and testing
 
+This document covers requirements, the build, and the test runners. For an
+overview of the verification layers and current test counts, see
+[testing.md](testing.md).
+
 ## Platform and requirements
 
 - **Architectures:** i386 and x86-64. The i386 programs are 32-bit ELF
@@ -199,10 +203,11 @@ differences:
   direction flag after the call. Arguments are loaded into registers first,
   usually through the `CALL1` to `CALL4` macros.
 - `test_sys` runs against the real kernel. It opens, reads, seeks and maps
-  `/proc/self/exe` and opens `/`, and it checks error results such as
-  -ENOENT, -EBADF, -EISDIR and -EINVAL. It also checks `asm64_errno_text`.
+  `/proc/self/exe` and opens `/`, checks `fstat` and `pread` on the open
+  file, and checks error results such as -ENOENT, -EBADF, -EISDIR and
+  -EINVAL. It also checks `asm64_errno_text`.
 - `test_io` is linked with `ld --wrap` for `asm64_sys_read`,
-  `asm64_sys_write`, `asm64_read` and `asm64_write_all`. Every call to them,
+  `asm64_sys_write`, `asm64_sys_pread`, `asm64_read` and `asm64_write_all`. Every call to them,
   including calls the library makes between its own modules, reaches a test
   wrapper first. The wrapper records whether `RSP` was 16-byte aligned at
   the call. In fake mode the system call wrappers are replaced by a script
