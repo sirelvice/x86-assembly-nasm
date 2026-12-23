@@ -7,7 +7,8 @@
 
 | Step | Command (as run by make) |
 | --- | --- |
-| assemble | `nasm -f elf32 -g -F dwarf -w+all -w+error -I include/ -MD <obj>.d -MP -o <obj> <src>` |
+| assemble | `nasm -f elf32 -g -F dwarf -w+all -w+error -I include/ -o <obj> <src>` |
+| dependencies | `nasm <same flags> -M -MF <obj>.d -MT <obj> -MP <src>` |
 | library | `ar rcs build/lib/libx86.a build/lib/x86/*.o` |
 | link | `ld -m elf_i386 -o <program> <obj> build/lib/libx86.a` |
 
@@ -16,9 +17,12 @@
   source tree, so programs that share a file name never collide.
 - **Warnings are errors:** `-w+all -w+error`.
 - **Debug info:** DWARF (`-g -F dwarf`), so binaries can be stepped in GDB.
-- **Incremental builds:** `nasm -MD -MP` records `%include` dependencies.
-  Editing a source or an included file rebuilds only what depends on it.
-  Editing the `Makefile` rebuilds everything.
+- **Incremental builds:** a `nasm -M` pass records `%include` dependencies.
+  Editing a source or an included file reassembles only the objects that
+  depend on it. A change to the library relinks every program, because all
+  programs link the archive. Editing the `Makefile` rebuilds everything.
+  (NASM 2.16.01's `-MD`, which writes dependencies while assembling, omits
+  included files, so the build uses a separate `-M` pass.)
 - **Parallel builds:** `make -j` is safe; every rule creates its own output
   directory.
 - **Library linking:** every program is linked against `libx86.a`, and `ld`

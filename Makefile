@@ -35,10 +35,13 @@ MAKEFLAGS += --no-builtin-rules
 
 all: $(PROGRAMS)
 
-# Assemble. -MD/-MP record %include dependencies for incremental rebuilds.
+# Assemble, then record %include dependencies for incremental rebuilds.
+# Dependencies come from a separate `nasm -M` pass because NASM 2.16.01's
+# -MD (dependencies while assembling) omits included files.
 $(PROGRAM_OBJS) $(LIB_OBJS): $(BUILD)/%.o: %.asm Makefile
 	@mkdir -p $(@D)
-	$(NASM) $(NASMFLAGS) -MD $(@:.o=.d) -MP -o $@ $<
+	$(NASM) $(NASMFLAGS) -o $@ $<
+	$(NASM) $(NASMFLAGS) -M -MF $(@:.o=.d) -MT $@ -MP $<
 
 $(LIB_ARCHIVE): $(LIB_OBJS)
 	@mkdir -p $(@D)
