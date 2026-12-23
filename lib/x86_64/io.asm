@@ -15,10 +15,12 @@ default rel
 
 extern asm64_sys_read
 extern asm64_sys_write
+extern asm64_sys_pread
 
 global asm64_read
 global asm64_read_full
 global asm64_write_all
+global asm64_pread_full
 
 section .text
 
@@ -114,6 +116,49 @@ asm64_write_all:
 .done:
     xor  eax, eax
 .return:
+    pop  r13
+    pop  r12
+    pop  rbx
+    ret
+
+; ssize_t asm64_pread_full(int fd, void *buf, size_t n, off_t offset)
+; Reads n bytes starting at offset with pread(2), joining partial reads and
+; retrying EINTR, without moving the file position. Returns the total (less
+; than n only at end of file) or a negated errno.
+asm64_pread_full:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15                    ; five pushes: RSP aligned
+    mov  rbx, rdi
+    mov  r12, rsi               ; next free byte
+    mov  r13, rdx               ; bytes still wanted
+    mov  r14, rcx               ; file offset of the next byte
+    xor  r15d, r15d             ; total
+.next:
+    test r13, r13
+    jz   .done
+    mov  rdi, rbx
+    mov  rsi, r12
+    mov  rdx, r13
+    mov  rcx, r14
+    call asm64_sys_pread
+    cmp  rax, -EINTR
+    je   .next
+    test rax, rax
+    js   .return
+    jz   .done
+    add  r12, rax
+    sub  r13, rax
+    add  r14, rax
+    add  r15, rax
+    jmp  .next
+.done:
+    mov  rax, r15
+.return:
+    pop  r15
+    pop  r14
     pop  r13
     pop  r12
     pop  rbx

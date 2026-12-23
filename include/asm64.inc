@@ -72,6 +72,13 @@
 %define ASM64_SEEK_CUR      1
 %define ASM64_SEEK_END      2
 
+; fstat(2): struct stat is ASM64_STAT_SIZE bytes; st_mode is a 32-bit field
+%define ASM64_STAT_SIZE     144
+%define ASM64_STAT_MODE     24
+%define ASM64_STAT_ST_SIZE  48
+%define ASM64_S_IFMT        0xF000
+%define ASM64_S_IFREG       0x8000
+
 ; mmap(2) protection and flags
 %define ASM64_PROT_NONE     0
 %define ASM64_PROT_READ     1
@@ -106,6 +113,8 @@ extern asm64_format_hex     ; size_t asm64_format_hex(uint64_t v, size_t min_dig
 ; lib/x86_64/sys.asm (raw system calls: result or negated errno)
 extern asm64_sys_read       ; ssize_t asm64_sys_read(int fd, void *buf, size_t n)
 extern asm64_sys_write      ; ssize_t asm64_sys_write(int fd, const void *buf, size_t n)
+extern asm64_sys_pread      ; ssize_t asm64_sys_pread(int fd, void *buf, size_t n, off_t off)
+extern asm64_sys_fstat      ; int     asm64_sys_fstat(int fd, struct stat *st)
 extern asm64_sys_open       ; int     asm64_sys_open(const char *path, int flags, int mode)
 extern asm64_sys_close      ; int     asm64_sys_close(int fd)
 extern asm64_sys_lseek      ; off_t   asm64_sys_lseek(int fd, off_t offset, int whence)
@@ -115,6 +124,7 @@ extern asm64_exit           ; void    asm64_exit(int status), does not return
 ; lib/x86_64/io.asm
 extern asm64_read           ; ssize_t asm64_read(int fd, void *buf, size_t n)
 extern asm64_read_full      ; ssize_t asm64_read_full(int fd, void *buf, size_t n)
+extern asm64_pread_full     ; ssize_t asm64_pread_full(int fd, void *buf, size_t n, off_t off)
 extern asm64_write_all      ; ssize_t asm64_write_all(int fd, const void *buf, size_t n)
 ; lib/x86_64/bufio.asm
 extern asm64_reader_init    ; void    asm64_reader_init(reader *r, int fd, void *buf, size_t cap)

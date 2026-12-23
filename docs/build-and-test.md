@@ -14,10 +14,10 @@
 | Tool | Used for | Tested version |
 | --- | --- | --- |
 | NASM | assembling | 2.16.01 |
-| GNU binutils (`ld`, `ar`, `readelf`) | linking, ELF checks | 2.42 |
+| GNU binutils (`ld`, `ar`, `readelf`, `strip`) | linking, ELF checks, elfinspect fixtures and cross-check | 2.42 |
 | GNU Make | building | 4.3 |
 | bash and coreutils (`timeout`, `cmp`, `od`, `truncate`, `dd`) | tests | Ubuntu 24.04 |
-| Python 3 | hexdump reference implementation in the tests | 3.12 |
+| Python 3 | reference implementations, fixtures and mutation tests for the tools | 3.12 |
 | GDB (optional) | debugging; binaries include DWARF debug info | not tested |
 
 ## Build
@@ -105,8 +105,10 @@ command substitution. A case fails if any of these is true:
 
 Command-line arguments are given with `--arg`, one per argument, and are
 passed to the program unchanged. `--out-file FILE` takes the expected stdout
-from a file, for output that is long or contains backslashes. The hexdump
-tests are described in [hexdump.md](hexdump.md#testing). Case files may create fixture files under
+from a file, for output that is long or contains backslashes, and
+`--err-file FILE` the expected stderr. The tool tests are described in
+[hexdump.md](hexdump.md#testing) and [elfinspect.md](elfinspect.md#testing).
+Case files may create fixture files under
 `$WORK`, which the runner deletes at the end:
 
 ```bash

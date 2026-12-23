@@ -11,12 +11,14 @@
 #                              $BUILD/test-variants/LABEL and select it
 #   t NAME [--in ESC | --in-gen CMD] [--out ESC] [--err ESC] [--rc N]
 #          [--modes "file pipe paced"] [--arg ARG]... [--out-file FILE]
+#          [--err-file FILE]
 #
 # ESC strings are expanded with printf '%b' (\n, \r, \0NNN, ...) into files,
 # so every comparison is a byte-exact cmp(1) of files; no output passes through
 # shell command substitution. --out/--err default to empty, --rc to 0.
 # Each --arg adds one command-line argument, passed to the program verbatim.
-# --out-file FILE takes the expected stdout bytes from FILE instead of --out.
+# --out-file FILE takes the expected stdout bytes from FILE instead of --out,
+# --err-file FILE the expected stderr bytes instead of --err.
 # Case files may create fixture files under $WORK.
 #
 # Input modes (default: all three when the case has input, otherwise "file"):
@@ -185,7 +187,7 @@ run_one() {
 t() {
     local name=$1
     shift
-    local in= gen= has_in=0 out= out_file= err= rc=0 modes= m
+    local in= gen= has_in=0 out= out_file= err= err_file= rc=0 modes= m
     case_args=()
     while [ $# -gt 0 ]; do
         case $1 in
@@ -197,6 +199,7 @@ t() {
         --modes)  modes=$2; shift 2 ;;
         --arg)    case_args+=("$2"); shift 2 ;;
         --out-file) out_file=$2; shift 2 ;;
+        --err-file) err_file=$2; shift 2 ;;
         *) echo "t $name: unknown argument '$1'" >&2; exit 2 ;;
         esac
     done
@@ -219,7 +222,11 @@ t() {
     else
         printf '%b' "$out" >"$d/exp_out"
     fi
-    printf '%b' "$err" >"$d/exp_err"
+    if [ -n "$err_file" ]; then
+        cp "$err_file" "$d/exp_err"
+    else
+        printf '%b' "$err" >"$d/exp_err"
+    fi
     if [ -z "$modes" ]; then
         if [ "$has_in" = 1 ]; then modes="file pipe paced"; else modes=file; fi
     fi

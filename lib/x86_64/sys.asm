@@ -7,7 +7,8 @@
 ;
 ; The System V function argument registers match the system call registers
 ; except for the fourth: functions receive it in RCX, the kernel expects it in
-; R10 (`syscall` itself overwrites RCX and R11).
+; R10 (`syscall` itself overwrites RCX and R11). asm64_sys_pread and
+; asm64_sys_mmap move it.
 
 default rel
 %define ASM64_IMPLEMENTATION
@@ -16,6 +17,8 @@ default rel
 
 global asm64_sys_read
 global asm64_sys_write
+global asm64_sys_pread
+global asm64_sys_fstat
 global asm64_sys_open
 global asm64_sys_close
 global asm64_sys_lseek
@@ -34,6 +37,21 @@ asm64_sys_read:
 ; ssize_t asm64_sys_write(int fd, const void *buf, size_t n)
 asm64_sys_write:
     mov  eax, SYS64_WRITE
+    syscall
+    ret
+
+; ssize_t asm64_sys_pread(int fd, void *buf, size_t n, off_t offset)
+; Reads at offset without moving the file position.
+asm64_sys_pread:
+    mov  r10, rcx               ; fourth argument: RCX for functions, R10 for syscall
+    mov  eax, SYS64_PREAD64
+    syscall
+    ret
+
+; int asm64_sys_fstat(int fd, struct stat *st)
+; Fills ASM64_STAT_SIZE bytes; see the ASM64_STAT_* offsets in asm64.inc.
+asm64_sys_fstat:
+    mov  eax, SYS64_FSTAT
     syscall
     ret
 

@@ -1,0 +1,32 @@
+ELF header
+  Class                     ELF64
+  Byte order                little-endian
+  ELF version               1 (current)
+  OS/ABI                    System V (0)
+  ABI version               0
+  Type                      EXEC (executable file)
+  Machine                   x86-64 (62)
+  Entry point               0x4010b0
+  Program header offset     64
+  Section header offset     208
+  Flags                     0x0
+  Header size               64
+  Program header size       56
+  Program header count      2
+  Section header size       64
+  Section header count      4
+  Section name table index  3
+
+Program headers (2)
+  Index  Type           Offset             VirtAddr           FileSize           MemSize            Align       Flags
+  0      LOAD           0x0000000000000000 0x0000000000401000 0x00000000000000b9 0x00000000000000b9 0x1000      R-E
+  1      GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000000 0x10        RW-
+  Stack: not executable (PT_GNU_STACK without the E flag)
+  Writable and executable LOAD segments: 0
+
+Section headers (4)
+  Index  Name                 Type           Address            Offset             Size               Align       Flags
+  0                           NULL           0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0
+  1      .text                PROGBITS       0x00000000004010b0 0x00000000000000b0 0x0000000000000009 0x1         AX
+  2      .bss                 NOBITS         0x0000000000402000 0x00000000000000b9 0x0000000000000100 0x8         WA
+  3      .shstrtab            STRTAB         0x0000000000000000 0x00000000000000b9 0x0000000000000016 0x1

@@ -13,10 +13,12 @@
 %define SYS64_WRITE     1
 %define SYS64_OPEN      2
 %define SYS64_CLOSE     3
+%define SYS64_FSTAT     5
 %define SYS64_LSEEK     8
 %define SYS64_MMAP      9
 %define SYS64_MPROTECT  10
 %define SYS64_MUNMAP    11
+%define SYS64_PREAD64   17
 %define SYS64_EXIT      60
 
 %define STDIN   0

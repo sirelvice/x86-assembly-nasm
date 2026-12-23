@@ -11,8 +11,8 @@ call numbers are in [include/linux64.inc](../include/linux64.inc).
 | `string.asm` | `asm64_strlen`, `asm64_strcmp`, `asm64_strncmp`, `asm64_strchr`, `asm64_memchr` |
 | `arith.asm` | `asm64_add_i64`, `asm64_sub_i64`, `asm64_mul_i64`, `asm64_div_i64` |
 | `int64.asm` | `asm64_parse_i64`, `asm64_parse_u64`, `asm64_format_i64`, `asm64_format_u64`, `asm64_format_hex` |
-| `sys.asm` | `asm64_sys_read`, `asm64_sys_write`, `asm64_sys_open`, `asm64_sys_close`, `asm64_sys_lseek`, `asm64_sys_mmap`, `asm64_sys_munmap`, `asm64_exit` |
-| `io.asm` | `asm64_read`, `asm64_read_full`, `asm64_write_all` |
+| `sys.asm` | `asm64_sys_read`, `asm64_sys_write`, `asm64_sys_pread`, `asm64_sys_fstat`, `asm64_sys_open`, `asm64_sys_close`, `asm64_sys_lseek`, `asm64_sys_mmap`, `asm64_sys_munmap`, `asm64_exit` |
+| `io.asm` | `asm64_read`, `asm64_read_full`, `asm64_pread_full`, `asm64_write_all` |
 | `bufio.asm` | `asm64_reader_init`, `asm64_reader_getc`, `asm64_read_line`, `asm64_writer_init`, `asm64_writer_write`, `asm64_writer_flush` |
 | `runtime.asm` | `asm64_die`, `asm64_die_errno`, `asm64_errno_text`, `asm64_write_or_die`, `asm64_check_arith_or_die` |
 
@@ -178,6 +178,8 @@ size_t asm64_format_hex(uint64_t value, size_t min_digits, char *buf);
 ```c
 ssize_t asm64_sys_read(int fd, void *buf, size_t n);
 ssize_t asm64_sys_write(int fd, const void *buf, size_t n);
+ssize_t asm64_sys_pread(int fd, void *buf, size_t n, off_t offset);
+int     asm64_sys_fstat(int fd, struct stat *st);
 int     asm64_sys_open(const char *path, int flags, int mode);
 int     asm64_sys_close(int fd);
 off_t   asm64_sys_lseek(int fd, off_t offset, int whence);
@@ -190,6 +192,12 @@ Each makes exactly one system call and returns the kernel's result: the
 value on success, `-errno` on failure. Nothing is retried. Constants for
 `flags`, `whence`, `prot` and the mapping flags are in `asm64.inc`
 (`ASM64_O_*`, `ASM64_SEEK_*`, `ASM64_PROT_*`, `ASM64_MAP_*`).
+
+`asm64_sys_pread` reads at `offset` without moving the file position.
+`asm64_sys_fstat` fills a buffer of `ASM64_STAT_SIZE` (144) bytes; the
+include file gives the offsets of the two fields the library's users need,
+`ASM64_STAT_MODE` (32-bit `st_mode`) and `ASM64_STAT_ST_SIZE` (64-bit
+`st_size`), and the masks `ASM64_S_IFMT` and `ASM64_S_IFREG`.
 
 Resource ownership:
 
@@ -210,6 +218,7 @@ Resource ownership:
 ```c
 ssize_t asm64_read(int fd, void *buf, size_t n);
 ssize_t asm64_read_full(int fd, void *buf, size_t n);
+ssize_t asm64_pread_full(int fd, void *buf, size_t n, off_t offset);
 ssize_t asm64_write_all(int fd, const void *buf, size_t n);
 ```
 
@@ -217,10 +226,12 @@ ssize_t asm64_write_all(int fd, const void *buf, size_t n);
 | --- | --- | --- |
 | `asm64_read` | one `read`, retried while it fails with EINTR; may return fewer than `n` bytes | bytes read, 0 at end of file, or `-errno` |
 | `asm64_read_full` | reads until `n` bytes or end of file, joining partial reads | the total (less than `n` only at end of file), or `-errno` if any read fails |
+| `asm64_pread_full` | like `asm64_read_full`, but reads from `offset` with `pread` and leaves the file position unchanged | as `asm64_read_full` |
 | `asm64_write_all` | writes all `n` bytes, continuing after partial writes and retrying EINTR | 0, or `-errno`; a write that makes no progress returns -EIO |
 
 With `n` = 0 none of them makes a system call. After an `asm64_read_full`
-error, bytes read before it are in `buf` but not counted.
+or `asm64_pread_full` error, bytes read before it are in `buf` but not
+counted.
 
 ## Buffered reader and writer
 
