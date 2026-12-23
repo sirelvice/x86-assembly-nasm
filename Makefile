@@ -126,12 +126,24 @@ $(TOOL_OBJS): $(BUILD)/tools/%.o: tools/%/main.asm Makefile
 $(PREAD_FAULT_OBJS): $(BUILD)/tests/tools/elfinspect/pread_%.o: tests/tools/elfinspect/pread_fault.asm Makefile
 	$(assemble)
 
-$(LIB_ARCHIVE): $(LIB_OBJS)
-$(LIB64_ARCHIVE): $(LIB64_OBJS)
+# Archive membership. `ar` keeps members whose sources were removed, and a
+# removal makes no prerequisite newer, so each archive also depends on a list
+# of its members that is rewritten only when that list changes.
+define member_list
+$(shell mkdir -p $(dir $(1)) && printf '%s\n' $(2) >$(1).new && \
+    if cmp -s $(1).new $(1); then rm -f $(1).new; else mv -f $(1).new $(1); fi)
+endef
+ifneq ($(filter-out clean,$(MAKECMDGOALS))$(if $(MAKECMDGOALS),,all),)
+$(call member_list,$(BUILD)/lib/libasm32.members,$(LIB_OBJS))
+$(call member_list,$(BUILD)/lib/libasm64.members,$(LIB64_OBJS))
+endif
+
+$(LIB_ARCHIVE): $(LIB_OBJS) $(BUILD)/lib/libasm32.members
+$(LIB64_ARCHIVE): $(LIB64_OBJS) $(BUILD)/lib/libasm64.members
 $(LIB_ARCHIVE) $(LIB64_ARCHIVE):
 	@mkdir -p $(@D)
 	rm -f $@
-	$(AR) rcs $@ $^
+	$(AR) rcs $@ $(filter %.o,$^)
 
 # Link. The archive must follow the objects so their references resolve.
 $(PROGRAMS): $(BUILD)/%: $(BUILD)/%.o $(LIB_ARCHIVE)
