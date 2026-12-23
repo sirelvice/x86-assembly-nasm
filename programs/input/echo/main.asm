@@ -59,3 +59,7 @@ _start:
     mov  eax, SYS_EXIT
     mov  ebx, EXIT_OK
     int  0x80
+
+; Mark the stack non-executable. Without this note ld emits no PT_GNU_STACK
+; header and the kernel maps the stack and data as executable.
+section .note.GNU-stack noalloc noexec nowrite progbits

@@ -121,3 +121,7 @@ overflow:
     push err_ovf_len
     push err_ovf
     call die
+
+; Mark the stack non-executable. Without this note ld emits no PT_GNU_STACK
+; header and the kernel maps the stack and data as executable.
+section .note.GNU-stack noalloc noexec nowrite progbits
