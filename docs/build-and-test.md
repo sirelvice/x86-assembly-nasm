@@ -120,7 +120,13 @@ from a file, for output that is long or contains backslashes, and
 the input, for large or sparse fixtures; the file may be empty. A missing,
 unreadable or non-regular `--in-file`, `--out-file` or `--err-file`, a
 failing `--in-gen` command, or an input producer that fails during a pipe or
-paced run is a harness failure, reported in every mode of the case. Case
+paced run is a harness failure, reported in every mode of the case. A
+fixture that fails validation is never opened or copied, so a FIFO given as
+expected output fails at once instead of blocking. Pipe and paced input is
+written by `tests/feed.py`: it stops at once when the program closes its
+stdin (the write fails with EPIPE; Python ignores SIGPIPE, so this holds
+whatever disposition the runner inherited), which is not a failure, and
+exits with status 3 when the input cannot be opened or read, which is. Case
 files may create fixture files under `$WORK`, which the runner deletes at
 the end. Files a failing case should leave for inspection go under
 `$ARTIFACTS` (`build/test-artifacts/`, or `$TEST_ARTIFACTS`; a relative
@@ -140,7 +146,7 @@ A case with input runs once in each mode:
 | Mode | How stdin is supplied | What it exercises |
 | --- | --- | --- |
 | `file` | redirected from a regular file | redirection, EOF |
-| `pipe` | `cat file \| program` | several lines arriving in one `read` |
+| `pipe` | written into a pipe at once by `tests/feed.py` | several lines arriving in one `read` |
 | `paced` | one line at a time, 50 ms apart, into a pipe | line-at-a-time delivery, as from a terminal |
 
 Use `--modes 'file pipe'` for inputs containing NUL bytes, which the paced

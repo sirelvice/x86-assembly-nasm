@@ -53,7 +53,7 @@ is one case in one input mode. The runner reports runs.
 | x86-64 programs (`make progtest64`) | 48 | 77 |
 | hexdump (`make tooltest`) | 100 | 108 |
 | elfinspect (`make tooltest`) | 236 | 236 |
-| test infrastructure (`make tooltest`) | 3 | 3 |
+| test infrastructure (`make tooltest`) | 4 | 4 |
 
 **Library unit tests** (`tests/run-lib.sh`). Each test program prints one
 line per check. The figures are individual checks (assertions), ABI checks
@@ -82,8 +82,13 @@ runtime mappings were not checked.
 
 **Test infrastructure** (`tests/tools/harness.sh`): one case runs the
 runner on 18 nested runs (missing, unreadable, directory, failing generator,
-empty and missing expected-output fixtures, each in three modes), one on 2
-runs with a failing input producer, and one runs `make elfcheck`'s checks on
+empty and missing expected-output fixtures, each in three modes); one on 7
+expected-output fixtures (FIFOs, a directory, missing, unreadable, valid and
+empty) under a 3 s limit; one on 12 nested runs, repeated with SIGPIPE
+default and ignored (a fixture deleted after validation, also one named
+"Broken pipe", normal input with a final line without a newline, and a
+program that stops reading after one byte, in pipe and paced modes), which
+also checks that no producer survives; and one runs `make elfcheck`'s checks on
 7 purpose-built binaries (normal exits 0, 126, 127 and 141, SIGPIPE, not
 executable, and one that blocks and is sampled). Where privileges let the
 "unreadable" fixture be opened, that case is expected to run normally.

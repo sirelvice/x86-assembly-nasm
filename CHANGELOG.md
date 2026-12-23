@@ -42,6 +42,15 @@ yet.
   which uses actual termination information; a normal exit with any status,
   including 126, 127 and 141, is "not sampled", and signals and failed
   execution fail. Regression cases in `tests/tools/harness.sh`.
+- P6C-F01: pipe and paced input is written by `tests/feed.py`, which tells a
+  closed consumer (BrokenPipeError on its own write) from an input failure
+  (status 3); the runner no longer searches producer stderr for
+  "Broken pipe".
+- P6C-F02: an expected-output fixture that fails validation is never
+  copied, so a FIFO fails at once instead of blocking the runner.
+- P6C-F03: paced input stops as soon as the program closes its stdin, also
+  where SIGPIPE is ignored.
+- P6C-F04: `docs/elfinspect.md` reports 236 cases.
 
 ### Documentation and presentation
 
