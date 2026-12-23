@@ -17,7 +17,8 @@
 - `tests/`: program regression runner and cases (`tests/cases/`,
   `tests/cases64/`, `tests/tools/`), library unit tests (`tests/lib/`, `tests/lib64/`) and
   ELF checks
-- `docs/`: concept notes and build and test documentation
+- `docs/`: architecture, build, testing, library and tool documentation,
+  and concept notes
 - `workbench/`: scratch experiments. `exit.asm` also serves as the toolchain
   smoke test.
 

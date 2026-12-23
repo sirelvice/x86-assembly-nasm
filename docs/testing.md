@@ -1,0 +1,95 @@
+# Testing and verification
+
+This document summarizes how the repository is verified. The runners and
+the case format are described in [build-and-test.md](build-and-test.md);
+the tool-specific tests in [hexdump.md](hexdump.md#testing) and
+[elfinspect.md](elfinspect.md#testing).
+
+## Commands
+
+```bash
+make test          # every suite below except elfcheck, both architectures
+make test32        # progtest and libtest (i386)
+make test64        # progtest64, libtest64 and tooltest (x86-64)
+make progtest      # i386 program tests (tests/cases/)
+make progtest64    # x86-64 program tests (tests/cases64/)
+make tooltest      # hexdump and elfinspect tests (tests/tools/)
+make libtest       # libasm32 unit tests (tests/lib/)
+make libtest64     # libasm64 unit tests (tests/lib64/)
+make elfcheck      # ELF properties of every binary
+tests/run.sh build calculator    # only program cases whose id contains "calculator"
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs each of these as a separate
+step on every pull request and every push to `main`, after `make all`, and
+finishes with a rebuild from clean.
+
+## Verification layers
+
+| Layer | What it checks | Where |
+| --- | --- | --- |
+| Program tests | exact stdout, stderr and exit status of each program for given arguments and input; any signal or timeout fails | `tests/run.sh`, `tests/cases*/` |
+| Input modes | the same case with stdin from a file, a pipe, and a pipe fed one line at a time | `tests/run.sh` |
+| Assemble-time variants | programs with built-in values reassembled with `-D` boundary values | `variant` in `tests/cases/` |
+| Library unit tests | results, error statuses, untouched outputs on failure, guard bytes and guard pages around buffers | `tests/lib/`, `tests/lib64/` |
+| ABI checks | every library call is wrapped: callee-saved registers hold canaries, the stack pointer is unchanged, the direction flag is clear, and on x86-64 `RSP` is 16-byte aligned at each call | `harness.inc` (`CCALL`) |
+| Fault injection | `ld --wrap` test doubles: partial reads and writes, EINTR, chosen errors (`test_io`); failing `lseek` (hexdump); short and failing `pread` (elfinspect); writes to `/dev/full` | `tests/lib64/test_io.asm`, `tests/tools/` |
+| Reference implementations | Python implementations of each tool's documented output, written independently of the assembly and compared byte for byte | `tests/tools/*/reference.py` |
+| External cross-check | elfinspect's header fields, program headers and section headers against GNU `readelf -W` | `tests/tools/elfinspect/readelf_check.py` |
+| Mutation testing | seeded malformed ELF files from 8 base files; any crash, signal, timeout or difference from the reference fails | `tests/tools/elfinspect/mutate.py` |
+| ELF checks | class, machine and type; static (no interpreter or dynamic section); a non-executable `PT_GNU_STACK`; no writable and executable segment; runtime mappings sampled where possible | `tests/elfcheck.sh` |
+
+## Counts
+
+The figures below come from the CI run on `main` at commit `42c4ea7`. They
+use different units and are not added together.
+
+**Program and tool tests** (`tests/run.sh`). A case is one `t` line; a run
+is one case in one input mode. The runner reports runs.
+
+| Suite | Cases | Runs |
+| --- | --- | --- |
+| i386 programs (`make progtest`) | 155 | 365 |
+| x86-64 programs (`make progtest64`) | 48 | 77 |
+| hexdump (`make tooltest`) | 86 | 94 |
+| elfinspect (`make tooltest`) | 230 | 230 |
+
+**Library unit tests** (`tests/run-lib.sh`). Each test program prints one
+line per check. The figures are individual checks (assertions), ABI checks
+included, across 10 test programs; they are not independent test cases.
+
+| Library | Test programs | Checks |
+| --- | --- | --- |
+| libasm32 (`make libtest`) | 4 | 277 |
+| libasm64 (`make libtest64`) | 6 | 562 |
+
+**Inputs inside single cases.** Each of these is one elfinspect case:
+
+- the readelf cross-check compares 18 well-formed files;
+- the mutation suite checks 1600 mutants (200 from each of 8 base files,
+  seed 20261223).
+
+The elfinspect cases also use 146 fixture files: 144 written by
+`make_fixtures.py` plus two stripped copies.
+
+**ELF checks** (`make elfcheck`): 20 executables, the 18 example programs
+(13 i386, 5 x86-64) and the 2 tools, of which 5 are also sampled at run
+time.
+
+## Limits of the verification
+
+- Tests run on Linux x86-64 only. The i386 binaries run through the
+  kernel's 32-bit compatibility layer, as on the CI runner; no other kernel
+  or emulator is tested.
+- Terminal input is approximated by a pipe fed one line at a time.
+- The reference implementations follow the same written specification as
+  the tools, so a mistake in the specification itself would not be found by
+  comparing them. The golden files and the readelf cross-check are the
+  independent anchors.
+- The mutation suite is bounded and seeded; it is a regression check, not
+  exhaustive fuzzing.
+- The ELF checks cover memory permissions and static linking only. They are
+  not a security assessment.
+- Passing tests show agreement with the documented behaviour on the cases
+  tested; they do not prove the absence of defects. The code and tests have
+  not yet had an independent technical review.

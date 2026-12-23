@@ -3,8 +3,8 @@
 `tools/elfinspect` displays the ELF header, program headers and section
 headers of a little-endian ELF32 (i386) or ELF64 (x86-64) file. It is a
 static x86-64 program written in NASM on top of `libasm64`, with no C
-library. It treats every input as untrusted: each offset, size, count and
-index is validated before it is used, and the file is only read, never
+library. It treats every input as untrusted and is designed to validate
+each offset, size, count and index before using it, and the file is only read, never
 mapped, loaded or executed.
 
 It is a reading aid, not a security assessment. The stack and W+X lines
