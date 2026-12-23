@@ -1,15 +1,24 @@
-; workbench/pass_fail.asm
+; programs/control-flow/pass-fail/main.asm
 ; Goal: Determine PASS or FAIL for a score (PASS if score >= 40)
 ; Teaches: cmp, conditional jumps, sys_write, sys_exit
 ;
-; Build:
-;   nasm -f elf32 pass_fail.asm -o pass_fail.o
-;   ld -m elf_i386 -o pass_fail pass_fail.o
+; `jl` is a signed comparison, so a negative score correctly FAILs.
+; To try another score, edit SCORE below or override it when assembling
+; (nasm ... -DSCORE=39).
+;
+; Build (standalone, from this directory):
+;   nasm -f elf32 main.asm -o main.o
+;   ld -m elf_i386 -o main main.o
+; or from the repository root: make
 ; Run:
-;   ./pass_fail
+;   ./main
+
+%ifndef SCORE
+%define SCORE 55
+%endif
 
 section .data
-    score     dd 55
+    score     dd SCORE
 
     pass_msg  db "PASS", 10
     pass_len  equ $ - pass_msg
