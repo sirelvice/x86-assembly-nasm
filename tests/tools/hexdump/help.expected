@@ -1,0 +1,12 @@
+Usage: hexdump [OPTION]... FILE
+Display FILE, or standard input when FILE is -, in hexadecimal and ASCII.
+
+  -w WIDTH    bytes per row, 1 to 64 (default 16)
+  -s OFFSET   start at byte OFFSET of the input
+  -n LENGTH   display at most LENGTH bytes
+  --          end of options; the next argument is the file
+  --help      display this help and exit
+
+Numbers are decimal. Each row shows the offset of its first byte, the
+bytes in hexadecimal and the printable ones as ASCII; the last line is
+the offset just past the last byte shown.
