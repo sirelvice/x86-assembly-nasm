@@ -1,10 +1,12 @@
 # Changelog
 
 All notable changes are listed here. Versions follow
-[Semantic Versioning](https://semver.org/); no version has been released
-yet.
+[Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0 - 2026-12-23
+
+First stable release, under the MIT License. The sections below list the
+work merged for it, newest first.
 
 ### Independent review corrections (Phase 6)
 
