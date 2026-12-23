@@ -23,16 +23,17 @@
 # be an existing, readable regular file (it may be empty).
 # A missing or unreadable --in-file, --out-file or --err-file, a failing
 # --in-gen command, or an input producer that fails during a pipe or paced
-# run is a harness failure: every mode of the case fails. The producer
-# stopping because the program closed its stdin (SIGPIPE, or EPIPE where
-# SIGPIPE is ignored, as on GitHub Actions) is not a failure.
+# run is a harness failure: every mode of the case fails. A fixture that
+# fails validation is never opened or copied. Pipe and paced input is written
+# by tests/feed.py, which stops at once, without failing, when the program
+# closes its stdin, and fails (status 3) when the input cannot be read.
 # --out-file FILE takes the expected stdout bytes from FILE instead of --out,
 # --err-file FILE the expected stderr bytes instead of --err.
 # Case files may create fixture files under $WORK.
 #
 # Input modes (default: all three when the case has input, otherwise "file"):
 #   file   stdin redirected from a regular file
-#   pipe   whole input written into a pipe at once (cat FILE | prog)
+#   pipe   whole input written into a pipe in 64 KiB blocks by tests/feed.py
 #   paced  input written one line at a time with a delay, the way a terminal
 #          delivers it; not suitable for inputs containing NUL bytes
 #
@@ -73,6 +74,7 @@ NASMFLAGS=${NASMFLAGS:--f elf32 -g -F dwarf -w+all -w+error -I include/}
 LD=${LD:-ld}
 LDFLAGS=${LDFLAGS:--m elf_i386}
 LIB_ARCHIVE=${LIB_ARCHIVE:-}
+FEED=$ROOT/tests/feed.py
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -182,30 +184,22 @@ run_one() {
             exec "$b" "$@" <"$i" >"$o" 2>"$e"' \
             sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
-    pipe)
-        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
-            { LC_ALL=C cat "$i" 2>"$o.perr"; s=$?
-              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || grep -q "Broken pipe" "$o.perr" ||
-                  echo "$s" >"$o.producer"; } |
+    pipe|paced)
+        # tests/feed.py exits 0 when all input was written or the program
+        # closed its stdin first, and 3 if the input could not be read.
+        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 f=$5 m=$6 p=$7; shift 7
+            { python3 "$f" "$m" "$i" "$p" 2>"$o.perr"; s=$?
+              [ "$s" -eq 0 ] || echo "$s" >"$o.producer"; } |
             "$b" "$@" >"$o" 2>"$e"' \
-            sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
-        rc=$? ;;
-    paced)
-        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 p=$5; shift 5
-            { LC_ALL=C cat "$i" 2>"$o.perr"; s=$?
-              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || grep -q "Broken pipe" "$o.perr" ||
-                  echo "$s" >"$o.producer"; } |
-            { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$p"; done
-              [ -z "$l" ] || printf "%s" "$l"; } |
-            "$b" "$@" >"$o" 2>"$e"' \
-            sh "$current_bin" "$in_path" "$d/out" "$d/err" "$PACE" "${case_args[@]}" ) 2>/dev/null
+            sh "$current_bin" "$in_path" "$d/out" "$d/err" "$FEED" "$mode" "$PACE" \
+            "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     *)
         echo "unknown mode '$mode' in $id" >&2
         exit 2 ;;
     esac
     if [ -s "$d/out.producer" ]; then
-        problems+="harness: input producer failed (status $(<"$d/out.producer"))"$'\n'
+        problems+="harness: input producer failed (status $(<"$d/out.producer")): $(head -c 200 "$d/out.perr")"$'\n'
     fi
     rm -f "$d/out.producer" "$d/out.perr"
     [ -f "$d/out" ] || : >"$d/out"
@@ -270,15 +264,24 @@ t() {
     else
         : >"$d/in"
     fi
+    # Expected output: a file is copied only after it passed validation, so a
+    # FIFO or other unusable fixture is never opened.
+    local fx_err
     if [ -n "$out_file" ]; then
-        [ -n "$harness_error" ] || harness_error=$(fixture_error "$out_file" "expected stdout file")
-        cp "$out_file" "$d/exp_out" 2>/dev/null
+        fx_err=$(fixture_error "$out_file" "expected stdout file")
+        if [ -z "$fx_err" ] && ! cp "$out_file" "$d/exp_out" 2>/dev/null; then
+            fx_err="expected stdout file could not be copied: $out_file"
+        fi
+        [ -n "$harness_error" ] || harness_error=$fx_err
     else
         printf '%b' "$out" >"$d/exp_out"
     fi
     if [ -n "$err_file" ]; then
-        [ -n "$harness_error" ] || harness_error=$(fixture_error "$err_file" "expected stderr file")
-        cp "$err_file" "$d/exp_err" 2>/dev/null
+        fx_err=$(fixture_error "$err_file" "expected stderr file")
+        if [ -z "$fx_err" ] && ! cp "$err_file" "$d/exp_err" 2>/dev/null; then
+            fx_err="expected stderr file could not be copied: $err_file"
+        fi
+        [ -n "$harness_error" ] || harness_error=$fx_err
     else
         printf '%b' "$err" >"$d/exp_err"
     fi
