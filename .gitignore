@@ -1,0 +1,15 @@
+# Out-of-tree build output (make)
+/build/
+
+# Objects and dependency files
+*.o
+*.d
+
+# Executables from the standalone per-file build commands in source headers
+/workbench/exit
+/programs/**/main
+/programs/functions/division/multi_digit
+
+# Core dumps
+core
+core.*
