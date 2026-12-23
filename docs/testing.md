@@ -84,7 +84,7 @@ runtime mappings were not checked.
 runner on 18 nested runs (missing, unreadable, directory, failing generator,
 empty and missing expected-output fixtures, each in three modes); one on 7
 expected-output fixtures (FIFOs, a directory, missing, unreadable, valid and
-empty) under a 3 s limit; one on 12 nested runs, repeated with SIGPIPE
+empty) under a 3 s limit; one on 11 nested runs, repeated with SIGPIPE
 default and ignored (a fixture deleted after validation, also one named
 "Broken pipe", normal input with a final line without a newline, and a
 program that stops reading after one byte, in pipe and paced modes), which
