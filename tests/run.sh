@@ -19,7 +19,11 @@
 # shell command substitution. --out/--err default to empty, --rc to 0.
 # Each --arg adds one command-line argument, passed to the program verbatim.
 # --in-file FILE redirects stdin from FILE itself (file mode) or pipes it (pipe
-# and paced modes) without copying it, for large or sparse fixtures.
+# and paced modes) without copying it, for large or sparse fixtures. FILE must
+# be an existing, readable regular file (it may be empty).
+# A missing or unreadable --in-file, --out-file or --err-file, a failing
+# --in-gen command, or an input producer that fails during a pipe or paced
+# run is a harness failure: every mode of the case fails.
 # --out-file FILE takes the expected stdout bytes from FILE instead of --out,
 # --err-file FILE the expected stderr bytes instead of --err.
 # Case files may create fixture files under $WORK.
@@ -50,6 +54,11 @@ if [ $# -lt 1 ]; then
     exit 2
 fi
 
+# A relative TEST_ARTIFACTS is relative to the directory the runner was
+# started from, so resolve it before changing directory.
+if [ -n "${TEST_ARTIFACTS:-}" ] && [ "${TEST_ARTIFACTS#/}" = "$TEST_ARTIFACTS" ]; then
+    TEST_ARTIFACTS=$PWD/$TEST_ARTIFACTS
+fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
 BUILD=$(cd "$1" && pwd) || exit 2
@@ -138,9 +147,22 @@ record() {
     fi
 }
 
+# Print why FILE cannot serve as a fixture (nothing if it can): it must be an
+# existing regular file that this process can open for reading. Opening it is
+# the test, so privileges that bypass permissions are taken into account.
+fixture_error() {
+    if [ ! -e "$1" ]; then
+        echo "$2 missing: $1"
+    elif [ ! -f "$1" ]; then
+        echo "$2 is not a regular file: $1"
+    elif ! { : <"$1"; } 2>/dev/null; then
+        echo "$2 not readable: $1"
+    fi
+}
+
 run_one() {
     local id=$1 mode=$2 d=$3 exp_rc=$4 rc problems=
-    rm -f "$d/out" "$d/err"
+    rm -f "$d/out" "$d/err" "$d/out.producer"
     if [ -n "$current_build_error" ]; then
         record "$id" "variant failed to build: $current_build_error"$'\n' ""
         return
@@ -160,19 +182,28 @@ run_one() {
         rc=$? ;;
     pipe)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
-            cat "$i" | "$b" "$@" >"$o" 2>"$e"' \
+            { cat "$i"; s=$?
+              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || echo "$s" >"$o.producer"; } |
+            "$b" "$@" >"$o" 2>"$e"' \
             sh "$current_bin" "$in_path" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     paced)
         ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 p=$5; shift 5
+            { cat "$i"; s=$?
+              [ "$s" -eq 0 ] || [ "$s" -eq 141 ] || echo "$s" >"$o.producer"; } |
             { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$p"; done
-              [ -z "$l" ] || printf "%s" "$l"; } <"$i" | "$b" "$@" >"$o" 2>"$e"' \
+              [ -z "$l" ] || printf "%s" "$l"; } |
+            "$b" "$@" >"$o" 2>"$e"' \
             sh "$current_bin" "$in_path" "$d/out" "$d/err" "$PACE" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     *)
         echo "unknown mode '$mode' in $id" >&2
         exit 2 ;;
     esac
+    if [ -s "$d/out.producer" ]; then
+        problems+="harness: input producer failed (status $(<"$d/out.producer"))"$'\n'
+        rm -f "$d/out.producer"
+    fi
     [ -f "$d/out" ] || : >"$d/out"
     [ -f "$d/err" ] || : >"$d/err"
 
@@ -222,22 +253,28 @@ t() {
     rm -rf "$d"
     mkdir -p "$d"
     in_path=$d/in
+    local harness_error= st
     if [ -n "$in_file" ]; then
         in_path=$in_file
+        harness_error=$(fixture_error "$in_file" "input fixture")
     elif [ -n "$gen" ]; then
         bash -c "$gen" >"$d/in"
+        st=$?
+        [ "$st" -eq 0 ] || harness_error="input generator failed (status $st): $gen"
     elif [ "$has_in" = 1 ]; then
         printf '%b' "$in" >"$d/in"
     else
         : >"$d/in"
     fi
     if [ -n "$out_file" ]; then
-        cp "$out_file" "$d/exp_out"
+        [ -n "$harness_error" ] || harness_error=$(fixture_error "$out_file" "expected stdout file")
+        cp "$out_file" "$d/exp_out" 2>/dev/null
     else
         printf '%b' "$out" >"$d/exp_out"
     fi
     if [ -n "$err_file" ]; then
-        cp "$err_file" "$d/exp_err"
+        [ -n "$harness_error" ] || harness_error=$(fixture_error "$err_file" "expected stderr file")
+        cp "$err_file" "$d/exp_err" 2>/dev/null
     else
         printf '%b' "$err" >"$d/exp_err"
     fi
@@ -245,7 +282,11 @@ t() {
         if [ "$has_in" = 1 ]; then modes="file pipe paced"; else modes=file; fi
     fi
     for m in $modes; do
-        run_one "$id [$m]" "$m" "$d" "$rc"
+        if [ -n "$harness_error" ]; then
+            record "$id [$m]" "harness: $harness_error"$'\n' ""
+        else
+            run_one "$id [$m]" "$m" "$d" "$rc"
+        fi
     done
 }
 
