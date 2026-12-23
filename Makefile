@@ -2,14 +2,15 @@
 #
 #   make              build every program, both architectures
 #   make all32        build the i386 programs (programs/, workbench/)
-#   make all64        build the x86-64 programs (programs64/)
+#   make all64        build the x86-64 programs (programs64/) and tools
 #   make test         run every test suite (test32 and test64)
 #   make test32       progtest and libtest
-#   make test64       progtest64 and libtest64
+#   make test64       progtest64, libtest64 and tooltest
 #   make progtest     i386 program regression suite (tests/run.sh)
 #   make libtest      libasm32 unit tests (tests/run-lib.sh)
 #   make progtest64   x86-64 program regression suite (tests/cases64/)
 #   make libtest64    libasm64 unit tests
+#   make tooltest     tests of the tools in tools/ (tests/tools/)
 #   make elfcheck     verify ELF properties of every program (tests/elfcheck.sh)
 #   make clean        remove $(BUILD)/
 #
@@ -18,6 +19,7 @@
 # programs/, workbench/, lib/x86/ and tests/lib/; x86-64 code in programs64/,
 # lib/x86_64/ and tests/lib64/. lib/x86/ becomes libasm32.a and lib/x86_64/
 # becomes libasm64.a; ld copies in only the members a program references.
+# Each tool tools/<name>/main.asm (x86-64) is built to $(BUILD)/tools/<name>.
 
 NASM ?= nasm
 LD   ?= ld
@@ -55,6 +57,10 @@ PROGRAM64_OBJS := $(addsuffix .o,$(PROGRAMS64))
 LIB64_OBJS     := $(patsubst %.asm,$(BUILD)/%.o,$(LIB64_SRCS))
 LIB64_ARCHIVE  := $(if $(LIB64_OBJS),$(BUILD)/lib/libasm64.a)
 
+TOOL_NAMES := $(sort $(notdir $(patsubst %/main.asm,%,$(wildcard tools/*/main.asm))))
+TOOLS      := $(addprefix $(BUILD)/tools/,$(TOOL_NAMES))
+TOOL_OBJS  := $(addsuffix .o,$(TOOLS))
+
 LIBTEST64_SRCS := $(sort $(wildcard tests/lib64/test_*.asm))
 LIBTESTS64     := $(patsubst %.asm,$(BUILD)/%,$(LIBTEST64_SRCS))
 HARNESS64_OBJ  := $(BUILD)/tests/lib64/harness.o
@@ -68,30 +74,38 @@ $(BUILD)/tests/lib64/test_io: LDWRAP := $(addprefix --wrap=,$(WRAP_IO))
 
 OBJS32 := $(PROGRAM_OBJS) $(LIB_OBJS) $(LIBTEST_OBJS)
 OBJS64 := $(PROGRAM64_OBJS) $(LIB64_OBJS) $(LIBTEST64_OBJS)
-DEPS   := $(OBJS32:.o=.d) $(OBJS64:.o=.d)
+DEPS   := $(OBJS32:.o=.d) $(OBJS64:.o=.d) $(TOOL_OBJS:.o=.d)
 
 MAKEFLAGS += --no-builtin-rules
 .SUFFIXES:
 .DELETE_ON_ERROR:
 .PHONY: all all32 all64 test test32 test64 progtest libtest progtest64 \
-        libtest64 elfcheck clean
+        libtest64 tooltest elfcheck clean
 
 all: all32 all64
 all32: $(PROGRAMS)
-all64: $(PROGRAMS64)
+all64: $(PROGRAMS64) $(TOOLS)
 
 # Per-architecture assembler flags.
 $(LIBTEST_OBJS): NASMFLAGS += -I tests/lib/
-$(PROGRAM64_OBJS) $(LIB64_OBJS): NASMFLAGS := $(NASMFLAGS64)
+$(PROGRAM64_OBJS) $(LIB64_OBJS) $(TOOL_OBJS): NASMFLAGS := $(NASMFLAGS64)
 $(LIBTEST64_OBJS): NASMFLAGS := $(NASMFLAGS64) -I tests/lib64/
 
 # Assemble, then record %include dependencies for incremental rebuilds.
 # Dependencies come from a separate `nasm -M` pass because NASM 2.16.01's
 # -MD (dependencies while assembling) omits included files.
-$(OBJS32) $(OBJS64): $(BUILD)/%.o: %.asm Makefile
+define assemble
 	@mkdir -p $(@D)
 	$(NASM) $(NASMFLAGS) -o $@ $<
 	$(NASM) $(NASMFLAGS) -M -MF $(@:.o=.d) -MT $@ -MP $<
+endef
+
+$(OBJS32) $(OBJS64): $(BUILD)/%.o: %.asm Makefile
+	$(assemble)
+
+# A tool's object sits next to its binary: tools/x/main.asm -> tools/x.o
+$(TOOL_OBJS): $(BUILD)/tools/%.o: tools/%/main.asm Makefile
+	$(assemble)
 
 $(LIB_ARCHIVE): $(LIB_OBJS)
 $(LIB64_ARCHIVE): $(LIB64_OBJS)
@@ -110,12 +124,15 @@ $(LIBTESTS): $(BUILD)/%: $(BUILD)/%.o $(HARNESS_OBJ) $(LIB_ARCHIVE)
 $(PROGRAMS64): $(BUILD)/%: $(BUILD)/%.o $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) -o $@ $< $(LIB64_ARCHIVE)
 
+$(TOOLS): $(BUILD)/tools/%: $(BUILD)/tools/%.o $(LIB64_ARCHIVE)
+	$(LD) $(LDFLAGS64) -o $@ $< $(LIB64_ARCHIVE)
+
 $(LIBTESTS64): $(BUILD)/%: $(BUILD)/%.o $(HARNESS64_OBJ) $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) $(LDWRAP) -o $@ $< $(HARNESS64_OBJ) $(LIB64_ARCHIVE)
 
 test: test32 test64
 test32: progtest libtest
-test64: progtest64 libtest64
+test64: progtest64 libtest64 tooltest
 
 # The runner builds assemble-time test variants with the same toolchain flags.
 progtest: all32
@@ -131,8 +148,11 @@ progtest64: all64
 libtest64: $(LIBTESTS64)
 	tests/run-lib.sh $(LIBTESTS64)
 
+tooltest: $(TOOLS)
+	TEST_CASES='tests/tools/*.sh' tests/run.sh $(BUILD)
+
 elfcheck: all
-	tests/elfcheck.sh --arch i386 $(PROGRAMS) --arch x86_64 $(PROGRAMS64)
+	tests/elfcheck.sh --arch i386 $(PROGRAMS) --arch x86_64 $(PROGRAMS64) $(TOOLS)
 
 clean:
 	rm -rf $(BUILD)
