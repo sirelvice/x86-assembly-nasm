@@ -61,6 +61,12 @@ TOOL_NAMES := $(sort $(notdir $(patsubst %/main.asm,%,$(wildcard tools/*/main.as
 TOOLS      := $(addprefix $(BUILD)/tools/,$(TOOL_NAMES))
 TOOL_OBJS  := $(addsuffix .o,$(TOOLS))
 
+# hexdump linked with a test double for asm64_sys_lseek (ld --wrap) that
+# fails every SEEK_SET with EINVAL, to test how the tool tells a file-size
+# limit from other seek errors.
+LSEEK_FAULT_OBJ := $(BUILD)/tests/tools/hexdump/lseek_einval.o
+HEXDUMP_LSEEK_FAULT := $(BUILD)/tests/tools/hexdump-lseek-einval
+
 LIBTEST64_SRCS := $(sort $(wildcard tests/lib64/test_*.asm))
 LIBTESTS64     := $(patsubst %.asm,$(BUILD)/%,$(LIBTEST64_SRCS))
 HARNESS64_OBJ  := $(BUILD)/tests/lib64/harness.o
@@ -73,7 +79,7 @@ WRAP_IO := asm64_sys_read asm64_sys_write asm64_read asm64_write_all
 $(BUILD)/tests/lib64/test_io: LDWRAP := $(addprefix --wrap=,$(WRAP_IO))
 
 OBJS32 := $(PROGRAM_OBJS) $(LIB_OBJS) $(LIBTEST_OBJS)
-OBJS64 := $(PROGRAM64_OBJS) $(LIB64_OBJS) $(LIBTEST64_OBJS)
+OBJS64 := $(PROGRAM64_OBJS) $(LIB64_OBJS) $(LIBTEST64_OBJS) $(LSEEK_FAULT_OBJ)
 DEPS   := $(OBJS32:.o=.d) $(OBJS64:.o=.d) $(TOOL_OBJS:.o=.d)
 
 MAKEFLAGS += --no-builtin-rules
@@ -88,7 +94,7 @@ all64: $(PROGRAMS64) $(TOOLS)
 
 # Per-architecture assembler flags.
 $(LIBTEST_OBJS): NASMFLAGS += -I tests/lib/
-$(PROGRAM64_OBJS) $(LIB64_OBJS) $(TOOL_OBJS): NASMFLAGS := $(NASMFLAGS64)
+$(PROGRAM64_OBJS) $(LIB64_OBJS) $(TOOL_OBJS) $(LSEEK_FAULT_OBJ): NASMFLAGS := $(NASMFLAGS64)
 $(LIBTEST64_OBJS): NASMFLAGS := $(NASMFLAGS64) -I tests/lib64/
 
 # Assemble, then record %include dependencies for incremental rebuilds.
@@ -127,6 +133,9 @@ $(PROGRAMS64): $(BUILD)/%: $(BUILD)/%.o $(LIB64_ARCHIVE)
 $(TOOLS): $(BUILD)/tools/%: $(BUILD)/tools/%.o $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) -o $@ $< $(LIB64_ARCHIVE)
 
+$(HEXDUMP_LSEEK_FAULT): $(BUILD)/tools/hexdump.o $(LSEEK_FAULT_OBJ) $(LIB64_ARCHIVE)
+	$(LD) $(LDFLAGS64) --wrap=asm64_sys_lseek -o $@ $^
+
 $(LIBTESTS64): $(BUILD)/%: $(BUILD)/%.o $(HARNESS64_OBJ) $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) $(LDWRAP) -o $@ $< $(HARNESS64_OBJ) $(LIB64_ARCHIVE)
 
@@ -148,7 +157,7 @@ progtest64: all64
 libtest64: $(LIBTESTS64)
 	tests/run-lib.sh $(LIBTESTS64)
 
-tooltest: $(TOOLS)
+tooltest: $(TOOLS) $(HEXDUMP_LSEEK_FAULT)
 	TEST_CASES='tests/tools/*.sh' tests/run.sh $(BUILD)
 
 elfcheck: all

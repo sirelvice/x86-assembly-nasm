@@ -402,10 +402,14 @@ open_input:
 ; skip_to_offset: position the input at OFFSET. A seekable input is moved
 ; with lseek; a pipe or terminal (ESPIPE) is read and discarded up to
 ; OFFSET in CHUNK-sized pieces, stopping early at end of input. Either way
-; the rows are labelled from OFFSET on. EINVAL from lseek(SEEK_SET) with a
-; non-negative offset means OFFSET lies beyond the largest file size the
-; file system allows, so it is past the end of the file: nothing is shown,
-; as for any other offset past the end.
+; the rows are labelled from OFFSET on.
+;
+; A regular file returns EINVAL for lseek(SEEK_SET) when OFFSET is beyond
+; the largest size its file system allows. That offset is past the end of
+; the file, so nothing is shown, as for any other offset past the end. EINVAL
+; can have other causes, so it is accepted only when lseek(SEEK_END)
+; confirms that the input has a size and that the size is below OFFSET;
+; otherwise the original error is reported.
 skip_to_offset:
     push rbx
     mov  rax, [start]
@@ -419,7 +423,7 @@ skip_to_offset:
     test rax, rax
     jns  .done
     cmp  rax, -EINVAL
-    je   .beyond_limit
+    je   .check_size
     cmp  rax, -ESPIPE
     jne  .seek_failed
     mov  rbx, [start]           ; bytes still to discard
@@ -442,9 +446,20 @@ skip_to_offset:
 .done:
     pop  rbx
     ret
-.beyond_limit:
-    mov  qword [length], 0
+.check_size:
+    mov  rbx, rax               ; keep the original error
+    mov  rdi, [fd]
+    xor  esi, esi
+    mov  edx, ASM64_SEEK_END
+    call asm64_sys_lseek        ; RAX = size, or an error
+    test rax, rax
+    js   .unexplained
+    cmp  rax, [start]
+    jae  .unexplained           ; OFFSET is inside the input: not a size limit
+    mov  qword [length], 0      ; past the end: show nothing
     jmp  .done
+.unexplained:
+    mov  rax, rbx
 .seek_failed:
     lea  rdi, [m_seek]
     mov  esi, m_seek_len

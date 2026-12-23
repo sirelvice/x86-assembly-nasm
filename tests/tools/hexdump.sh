@@ -178,3 +178,19 @@ t whole-file --arg "$F/big" --out-file "$HD_FIX/expected"
 python3 "$HD_DIR/reference.py" -s 4000000 -n 40 - < <(head -c 4000100 /dev/zero) >"$HD_FIX/expected"
 t pipe-skip-4-mb --arg -s --arg 4000000 --arg -n --arg 40 --arg - \
   --in-gen 'head -c 4000100 /dev/zero' --modes pipe --out-file "$HD_FIX/expected"
+
+# ---- seek errors: hexdump linked with an lseek that fails every SEEK_SET
+# with EINVAL (tests/tools/hexdump/lseek_einval.asm). EINVAL counts as "past
+# the end" only when lseek(SEEK_END) reports a size below OFFSET.
+current_label=tools/hexdump-lseek-einval
+current_bin=$BUILD/tests/tools/hexdump-lseek-einval current_build_error=
+t einval-inside-file-is-an-error --arg -s --arg 2 --arg "$F/hello" \
+  --err 'error: cannot seek: invalid argument\n' --rc 3
+t einval-at-file-size-is-an-error --arg -s --arg 14 --arg "$F/hello" \
+  --err 'error: cannot seek: invalid argument\n' --rc 3
+t einval-past-file-size-is-end --arg -s --arg 15 --arg "$F/hello" --out '0000000f\n'
+t einval-without-size-is-an-error --arg -s --arg 1000 --arg - \
+  --in-gen "cat '$F/hello'" --modes file \
+  --err 'error: cannot seek: invalid argument\n' --rc 3
+t no-offset-no-seek --arg "$F/one" \
+  --out '00000000  41                                               |A|\n00000001\n'

@@ -71,7 +71,10 @@ the same on every run.
   and discarded up to the offset in 64 KiB chunks.
 - **Past the end:** if the input ends before `OFFSET`, nothing is shown and
   the final line is `OFFSET`. This holds for files, pipes and offsets beyond
-  the largest file size the file system supports.
+  the largest file size the file system supports. `lseek` reports such an
+  offset as EINVAL; `hexdump` accepts that only when `lseek(SEEK_END)`
+  confirms a size below `OFFSET`, and otherwise reports `error: cannot seek`
+  with status 3.
 - **Lengths:** `-n 0` shows only the final line. A length past the end of the
   input stops at the end.
 - **Reliable I/O:** reads are retried after EINTR and short reads are
