@@ -17,7 +17,8 @@ programs execute at the CPU level:
 - input and output, files and memory mapping through system calls
 
 Shared routines live in two small static libraries, `libasm32` and
-`libasm64`, each with its own unit tests. One Makefile builds everything;
+`libasm64`, each with its own unit tests. `tools/hexdump` is a standalone
+x86-64 hex viewer built on `libasm64`. One Makefile builds everything;
 regression suites and ELF checks verify both architectures.
 
 ## Prerequisites
@@ -38,9 +39,9 @@ sudo apt-get install nasm binutils make
 make              # build both architectures into build/
 make test         # run every test suite (or test32, test64)
 make elfcheck     # verify ELF properties
-make clean        # remove build/
 
 printf '7\n-10\n*\n' | build/programs/calculator/main
+build/tools/hexdump -n 64 /bin/true
 ```
 
 ## Documentation
@@ -49,6 +50,7 @@ printf '7\n-10\n*\n' | build/programs/calculator/main
   does, exit statuses and known limitations
 - [libasm32](docs/library.md) and [libasm64](docs/library64.md): calling
   conventions, error codes and every library routine
+- [hexdump](docs/hexdump.md): usage, output format and limitations
 - [Building and testing](docs/build-and-test.md): requirements, build
   details, the test runner, ELF checks and CI
 - [Assembly language basics](docs/assembly-basics.md): introductory notes

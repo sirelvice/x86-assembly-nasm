@@ -16,14 +16,16 @@
 | NASM | assembling | 2.16.01 |
 | GNU binutils (`ld`, `ar`, `readelf`) | linking, ELF checks | 2.42 |
 | GNU Make | building | 4.3 |
-| bash and coreutils (`timeout`, `cmp`, `od`) | tests | Ubuntu 24.04 |
+| bash and coreutils (`timeout`, `cmp`, `od`, `truncate`, `dd`) | tests | Ubuntu 24.04 |
+| Python 3 | hexdump reference implementation in the tests | 3.12 |
 | GDB (optional) | debugging; binaries include DWARF debug info | not tested |
 
 ## Build
 
 `make` (or `make all`) builds both architectures. `make all32` builds only
 the i386 programs in `programs/` and `workbench/`; `make all64` builds only
-the x86-64 programs in `programs64/`.
+the x86-64 programs in `programs64/` and the tools in `tools/` (each
+`tools/<name>/main.asm` becomes `build/tools/<name>`).
 
 | Step | i386 (as run by make) | x86-64 (as run by make) |
 | --- | --- | --- |
@@ -73,7 +75,8 @@ Use `make` for those, or see [library.md](library.md#using-the-library).
 ```bash
 make test                                  # every suite, both architectures
 make test32                                # i386 program and library tests
-make test64                                # x86-64 program and library tests
+make test64                                # x86-64 program, library and tool tests
+make tooltest                              # tool tests only (tests/tools/)
 make progtest                              # i386 program tests only
 make progtest64                            # x86-64 program tests only
 tests/run.sh build calculator              # only cases whose id contains "calculator"
@@ -81,7 +84,8 @@ TEST_TIMEOUT=10 tests/run.sh build         # longer per-run timeout (default 5 s
 ```
 
 `tests/run.sh` sources every file in `tests/cases/` (i386), or the files
-matching `TEST_CASES` (`make progtest64` uses `tests/cases64/*.sh`). A case
+matching `TEST_CASES` (`make progtest64` uses `tests/cases64/*.sh` and
+`make tooltest` uses `tests/tools/*.sh`). A case
 looks like this:
 
 ```bash
@@ -100,7 +104,9 @@ command substitution. A case fails if any of these is true:
 - stdout or stderr contains NUL bytes that the expected output does not.
 
 Command-line arguments are given with `--arg`, one per argument, and are
-passed to the program unchanged. Case files may create fixture files under
+passed to the program unchanged. `--out-file FILE` takes the expected stdout
+from a file, for output that is long or contains backslashes. The hexdump
+tests are described in [hexdump.md](hexdump.md#testing). Case files may create fixture files under
 `$WORK`, which the runner deletes at the end:
 
 ```bash
@@ -244,7 +250,7 @@ for pull requests. It installs `nasm`, then verifies that the runner can
 execute i386 binaries. If the runner cannot, the job fails; tests are not
 skipped and no emulator is used. After that it runs `make all` (both
 architectures), then each suite as its own step: `make progtest`,
-`make libtest`, `make progtest64` and `make libtest64`. It ends with
+`make libtest`, `make progtest64`, `make libtest64` and `make tooltest`. It ends with
 `make elfcheck` and a rebuild from clean.
 
 ## Shared routines and calling conventions
