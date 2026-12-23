@@ -3,17 +3,20 @@
 #
 # Usage: tests/run.sh BUILD_DIR [FILTER]
 #
-# Sources every tests/cases/*.sh file. Those files call:
+# Sources every tests/cases/*.sh file (or the files matching TEST_CASES).
+# Those files call:
 #
 #   prog PATH                  select the program $BUILD/PATH for later cases
 #   variant LABEL SRC DEF...   assemble SRC with -DDEF... into
 #                              $BUILD/test-variants/LABEL and select it
 #   t NAME [--in ESC | --in-gen CMD] [--out ESC] [--err ESC] [--rc N]
-#          [--modes "file pipe paced"]
+#          [--modes "file pipe paced"] [--arg ARG]...
 #
 # ESC strings are expanded with printf '%b' (\n, \r, \0NNN, ...) into files,
 # so every comparison is a byte-exact cmp(1) of files; no output passes through
 # shell command substitution. --out/--err default to empty, --rc to 0.
+# Each --arg adds one command-line argument, passed to the program verbatim.
+# Case files may create fixture files under $WORK.
 #
 # Input modes (default: all three when the case has input, otherwise "file"):
 #   file   stdin redirected from a regular file
@@ -24,7 +27,8 @@
 # Each case/mode fails on: unexpected exit status, termination by a signal,
 # timeout, unexpected NUL bytes in stdout/stderr, or any byte difference.
 #
-# Environment: TEST_TIMEOUT (seconds, default 5), TEST_PACE (seconds between
+# Environment: TEST_CASES (glob of case files, default tests/cases/*.sh),
+# TEST_TIMEOUT (seconds, default 5), TEST_PACE (seconds between
 # paced lines, default 0.05), NASM, NASMFLAGS, LD, LDFLAGS, LIB_ARCHIVE
 # (passed by the Makefile so variants are built exactly like programs).
 
@@ -137,18 +141,20 @@ run_one() {
     # "Segmentation fault" lines into the report. The status still shows it.
     case $mode in
     file)
-        ( timeout -k 1 "$TIMEOUT" sh -c 'exec "$0" <"$1" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" ) 2>/dev/null
+        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
+            exec "$b" "$@" <"$i" >"$o" 2>"$e"' \
+            sh "$current_bin" "$d/in" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     pipe)
-        ( timeout -k 1 "$TIMEOUT" sh -c 'cat "$1" | "$0" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" ) 2>/dev/null
+        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4; shift 4
+            cat "$i" | "$b" "$@" >"$o" 2>"$e"' \
+            sh "$current_bin" "$d/in" "$d/out" "$d/err" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     paced)
-        ( timeout -k 1 "$TIMEOUT" sh -c '
-            { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$4"; done
-              [ -z "$l" ] || printf "%s" "$l"; } <"$1" | "$0" >"$2" 2>"$3"' \
-            "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" ) 2>/dev/null
+        ( timeout -k 1 "$TIMEOUT" sh -c 'b=$1 i=$2 o=$3 e=$4 p=$5; shift 5
+            { while IFS= read -r l; do printf "%s\n" "$l"; sleep "$p"; done
+              [ -z "$l" ] || printf "%s" "$l"; } <"$i" | "$b" "$@" >"$o" 2>"$e"' \
+            sh "$current_bin" "$d/in" "$d/out" "$d/err" "$PACE" "${case_args[@]}" ) 2>/dev/null
         rc=$? ;;
     *)
         echo "unknown mode '$mode' in $id" >&2
@@ -179,6 +185,7 @@ t() {
     local name=$1
     shift
     local in= gen= has_in=0 out= err= rc=0 modes= m
+    case_args=()
     while [ $# -gt 0 ]; do
         case $1 in
         --in)     in=$2;    has_in=1; shift 2 ;;
@@ -187,6 +194,7 @@ t() {
         --err)    err=$2;   shift 2 ;;
         --rc)     rc=$2;    shift 2 ;;
         --modes)  modes=$2; shift 2 ;;
+        --arg)    case_args+=("$2"); shift 2 ;;
         *) echo "t $name: unknown argument '$1'" >&2; exit 2 ;;
         esac
     done
@@ -214,7 +222,8 @@ t() {
     done
 }
 
-for f in tests/cases/*.sh; do
+case_args=()
+for f in ${TEST_CASES:-tests/cases/*.sh}; do
     # shellcheck source=/dev/null
     . "$f"
 done

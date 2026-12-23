@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   x86-32:
-    name: Build, test and ELF check (x86-32)
+    name: Build, test and ELF check (i386 and x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -54,11 +54,17 @@ jobs:
       - name: Build
         run: make -j"$(nproc)" all
 
-      - name: Program regression tests
+      - name: Program regression tests (i386)
         run: make progtest
 
-      - name: Library unit tests
+      - name: Library unit tests (i386)
         run: make -j"$(nproc)" libtest
+
+      - name: Program regression tests (x86-64)
+        run: make progtest64
+
+      - name: Library unit tests (x86-64)
+        run: make -j"$(nproc)" libtest64
 
       - name: ELF verification
         run: make elfcheck

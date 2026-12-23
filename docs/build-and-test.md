@@ -2,12 +2,14 @@
 
 ## Platform and requirements
 
-- **Architecture:** x86-32 (i386) only. Programs are 32-bit ELF executables
-  that call Linux directly with `int 0x80`; there is no C library.
-- **Operating system:** Linux. The programs also run on an x86-64 Linux
-  kernel with 32-bit (IA-32) execution support, which is the norm on desktop
-  distributions and WSL2. Developed on Ubuntu 24.04 under WSL2.
-- x86-64 programs are not part of the repository yet.
+- **Architectures:** i386 and x86-64. The i386 programs are 32-bit ELF
+  executables that call Linux with `int 0x80`; the x86-64 programs are
+  64-bit ELF executables that use `syscall`. All are statically linked and
+  use no C library.
+- **Operating system:** Linux only. The i386 programs need an x86-64 kernel
+  with 32-bit (IA-32) execution support, which is the norm on desktop
+  distributions and WSL2, or a 32-bit kernel. Developed on Ubuntu 24.04
+  under WSL2.
 
 | Tool | Used for | Tested version |
 | --- | --- | --- |
@@ -19,19 +21,23 @@
 
 ## Build
 
-`make` assembles and links every `.asm` file under `programs/` and
-`workbench/`:
+`make` (or `make all`) builds both architectures. `make all32` builds only
+the i386 programs in `programs/` and `workbench/`; `make all64` builds only
+the x86-64 programs in `programs64/`.
 
-| Step | Command (as run by make) |
-| --- | --- |
-| assemble | `nasm -f elf32 -g -F dwarf -w+all -w+error -I include/ -o <obj> <src>` |
-| dependencies | `nasm <same flags> -M -MF <obj>.d -MT <obj> -MP <src>` |
-| library | `ar rcs build/lib/libasm32.a build/lib/x86/*.o` |
-| link | `ld -m elf_i386 -o <program> <obj> build/lib/libasm32.a` |
+| Step | i386 (as run by make) | x86-64 (as run by make) |
+| --- | --- | --- |
+| assemble | `nasm -f elf32 -g -F dwarf -w+all -w+error -I include/ -o <obj> <src>` | the same with `-f elf64` |
+| dependencies | `nasm <same flags> -M -MF <obj>.d -MT <obj> -MP <src>` | the same |
+| library | `ar rcs build/lib/libasm32.a build/lib/x86/*.o` | `ar rcs build/lib/libasm64.a build/lib/x86_64/*.o` |
+| link | `ld -m elf_i386 -o <program> <obj> build/lib/libasm32.a` | `ld -m elf_x86_64 -o <program> <obj> build/lib/libasm64.a` |
 
 - **Output layout:** `programs/functions/division/multi_digit.asm` becomes
   `build/programs/functions/division/multi_digit`. The build tree mirrors the
-  source tree, so programs that share a file name never collide.
+  source tree, so programs that share a file name never collide. The two
+  architectures use separate source trees (`programs/`, `lib/x86/`,
+  `tests/lib/` and `programs64/`, `lib/x86_64/`, `tests/lib64/`), so their
+  objects and binaries never mix.
 - **Warnings are errors:** `-w+all -w+error`.
 - **Debug info:** DWARF (`-g -F dwarf`), so binaries can be stepped in GDB.
 - **Incremental builds:** a `nasm -M` pass records `%include` dependencies.
@@ -42,7 +48,8 @@
   included files, so the build uses a separate `-M` pass.)
 - **Parallel builds:** `make -j` is safe; every rule creates its own output
   directory.
-- **Library linking:** every program is linked against `libasm32.a`, and `ld`
+- **Library linking:** every program is linked against its architecture's
+  archive (`libasm32.a` or `libasm64.a`), and `ld`
   copies in only the archive members a program references. Self-contained
   programs therefore contain no library code.
 - **Build directory:** override it with `make BUILD=/some/dir`.
@@ -64,13 +71,18 @@ Use `make` for those, or see [library.md](library.md#using-the-library).
 ## Regression tests
 
 ```bash
-make test                                  # program and library tests
-make progtest                              # program tests only
+make test                                  # every suite, both architectures
+make test32                                # i386 program and library tests
+make test64                                # x86-64 program and library tests
+make progtest                              # i386 program tests only
+make progtest64                            # x86-64 program tests only
 tests/run.sh build calculator              # only cases whose id contains "calculator"
 TEST_TIMEOUT=10 tests/run.sh build         # longer per-run timeout (default 5 s)
 ```
 
-`tests/run.sh` sources every file in `tests/cases/`. A case looks like this:
+`tests/run.sh` sources every file in `tests/cases/` (i386), or the files
+matching `TEST_CASES` (`make progtest64` uses `tests/cases64/*.sh`). A case
+looks like this:
 
 ```bash
 prog programs/calculator/main
@@ -86,6 +98,16 @@ command substitution. A case fails if any of these is true:
 - the program was killed by a signal (reported by name, e.g. `SIGSEGV`);
 - the program ran past the timeout;
 - stdout or stderr contains NUL bytes that the expected output does not.
+
+Command-line arguments are given with `--arg`, one per argument, and are
+passed to the program unchanged. Case files may create fixture files under
+`$WORK`, which the runner deletes at the end:
+
+```bash
+prog programs64/files/cat/main
+t missing-file --arg "$FIX/missing" \
+  --err 'error: cannot open file: no such file or directory\n' --rc 3
+```
 
 ### Input modes
 
@@ -117,7 +139,8 @@ Variants are built under `build/test-variants/` with the same flags as
 ## Library unit tests
 
 ```bash
-make libtest
+make libtest      # libasm32, tests/lib/
+make libtest64    # libasm64, tests/lib64/
 ```
 
 Each module of `libasm32` has a test program in `tests/lib/`
@@ -156,16 +179,45 @@ To add a check, call the routine with `CCALL` and assert the result with
 `CHECK_EQ` or `ASSERT` (see `tests/lib/harness.inc`). A new
 `tests/lib/test_<name>.asm` file is picked up by the Makefile automatically.
 
+### x86-64 library tests
+
+`tests/lib64/` has one test program per area (`test_mem`, `test_string`,
+`test_arith`, `test_int64`, `test_sys`, `test_io`) and its own harness,
+`harness.inc` and `harness.asm`. It works like the i386 one, with these
+differences:
+
+- `CCALL` calls with `RSP` 16-byte aligned. It loads canaries into `RBX`,
+  `RBP` and `R12` to `R15`, then checks them, the stack pointer and the
+  direction flag after the call. Arguments are loaded into registers first,
+  usually through the `CALL1` to `CALL4` macros.
+- `test_sys` runs against the real kernel. It opens, reads, seeks and maps
+  `/proc/self/exe` and opens `/`, and it checks error results such as
+  -ENOENT, -EBADF, -EISDIR and -EINVAL. It also checks `asm64_errno_text`.
+- `test_io` is linked with `ld --wrap` for `asm64_sys_read`,
+  `asm64_sys_write`, `asm64_read` and `asm64_write_all`. Every call to them,
+  including calls the library makes between its own modules, reaches a test
+  wrapper first. The wrapper records whether `RSP` was 16-byte aligned at
+  the call. In fake mode the system call wrappers are replaced by a script
+  that delivers data in small pieces, returns -EINTR on every other call or
+  returns a chosen error, so partial transfers, retries and failures are
+  tested deterministically.
+
+
 ## ELF verification
 
 ```bash
 make elfcheck
 ```
 
-`tests/elfcheck.sh` checks every built program:
+`tests/elfcheck.sh` checks every built program of both architectures. The
+Makefile passes `--arch i386` before the i386 programs and `--arch x86_64`
+before the x86-64 programs. Each binary must have:
 
-- ELF class `ELF32`, machine `Intel 80386`, type `EXEC`;
-- a `PT_GNU_STACK` header is present and not executable;
+- the class and machine of its architecture: `ELF32` and `Intel 80386`, or
+  `ELF64` and `Advanced Micro Devices X86-64`; and type `EXEC`;
+- no `PT_INTERP` or `PT_DYNAMIC` header, so it is statically linked and
+  needs no C library or dynamic loader;
+- a `PT_GNU_STACK` header that is present and not executable;
 - no `PT_LOAD` segment is both writable and executable.
 
 For programs that block on stdin, it also samples the live process's
@@ -180,7 +232,7 @@ section .note.GNU-stack noalloc noexec nowrite progbits
 ```
 
 Without it, `ld` emits no `PT_GNU_STACK` header. The kernel then maps the
-stack and data of these i386 programs as executable.
+stack and data of i386 programs as executable.
 
 These checks cover memory permissions only. They are not a general security
 assessment.
@@ -190,12 +242,14 @@ assessment.
 `.github/workflows/ci.yml` runs on `ubuntu-24.04` for pushes to `main` and
 for pull requests. It installs `nasm`, then verifies that the runner can
 execute i386 binaries. If the runner cannot, the job fails; tests are not
-skipped and no emulator is used. After that it runs `make all`, the program
-regression tests (`make progtest`), the library unit tests
-(`make libtest`), `make elfcheck`, and a rebuild from clean.
+skipped and no emulator is used. After that it runs `make all` (both
+architectures), then each suite as its own step: `make progtest`,
+`make libtest`, `make progtest64` and `make libtest64`. It ends with
+`make elfcheck` and a rebuild from clean.
 
-## Shared routines and calling convention
+## Shared routines and calling conventions
 
-`lib/x86/` is built into `libasm32.a`. Every routine follows the i386
-System V (cdecl) convention. [library.md](library.md) documents the
-convention, the error codes and every routine.
+`lib/x86/` is built into `libasm32.a` and follows the i386 System V (cdecl)
+convention; see [library.md](library.md). `lib/x86_64/` is built into
+`libasm64.a` and follows the AMD64 System V ABI; see
+[library64.md](library64.md), which also compares the two.
