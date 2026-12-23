@@ -84,8 +84,11 @@ variant() {
     fi
 }
 
+# True if the file contains a NUL byte: read -d '' succeeds only when it
+# finds its NUL delimiter before end of file. A builtin, so no process spawns.
 has_nul() {
-    [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" -ne "$(wc -c <"$1")" ]
+    local _
+    IFS= read -r -d '' _ <"$1"
 }
 
 show_bytes() {
