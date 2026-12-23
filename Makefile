@@ -67,11 +67,27 @@ TOOL_OBJS  := $(addsuffix .o,$(TOOLS))
 LSEEK_FAULT_OBJ := $(BUILD)/tests/tools/hexdump/lseek_einval.o
 HEXDUMP_LSEEK_FAULT := $(BUILD)/tests/tools/hexdump-lseek-einval
 
+# hexdump linked with a test double for asm64_read (ld --wrap) whose standard
+# input reports end of file and then has more data, to check that the tool
+# does not read again after end of file.
+READ_FAULT_OBJ   := $(BUILD)/tests/tools/hexdump/read_eof.o
+HEXDUMP_READ_EOF := $(BUILD)/tests/tools/hexdump-read-eof
+
 # elfinspect linked with test doubles for asm64_pread_full: one returns a
 # short read (the file shrank while it was read), one fails with EIO.
 PREAD_FAULTS     := short eio
 PREAD_FAULT_OBJS := $(PREAD_FAULTS:%=$(BUILD)/tests/tools/elfinspect/pread_%.o)
 ELFINSPECT_FAULT := $(PREAD_FAULTS:%=$(BUILD)/tests/tools/elfinspect-pread-%)
+
+# Files that tests/tools/elfinspect.sh copies and patches into ELF fixtures.
+# They are only read, never run, so tooltest builds but does not execute the
+# i386 ones.
+ELF_FIXTURE_INPUTS := $(BUILD)/programs/calculator/main \
+                      $(BUILD)/programs64/args/main \
+                      $(BUILD)/lib/x86/io.o $(BUILD)/lib/x86_64/io.o
+
+TOOLTEST_DEPS := $(TOOLS) $(HEXDUMP_LSEEK_FAULT) $(HEXDUMP_READ_EOF) \
+                 $(ELFINSPECT_FAULT) $(ELF_FIXTURE_INPUTS)
 
 LIBTEST64_SRCS := $(sort $(wildcard tests/lib64/test_*.asm))
 LIBTESTS64     := $(patsubst %.asm,$(BUILD)/%,$(LIBTEST64_SRCS))
@@ -86,7 +102,8 @@ WRAP_IO := asm64_sys_read asm64_sys_write asm64_sys_pread asm64_read \
 $(BUILD)/tests/lib64/test_io: LDWRAP := $(addprefix --wrap=,$(WRAP_IO))
 
 OBJS32 := $(PROGRAM_OBJS) $(LIB_OBJS) $(LIBTEST_OBJS)
-OBJS64 := $(PROGRAM64_OBJS) $(LIB64_OBJS) $(LIBTEST64_OBJS) $(LSEEK_FAULT_OBJ)
+OBJS64 := $(PROGRAM64_OBJS) $(LIB64_OBJS) $(LIBTEST64_OBJS) $(LSEEK_FAULT_OBJ) \
+          $(READ_FAULT_OBJ)
 DEPS   := $(OBJS32:.o=.d) $(OBJS64:.o=.d) $(TOOL_OBJS:.o=.d) \
           $(PREAD_FAULT_OBJS:.o=.d)
 
@@ -102,7 +119,7 @@ all64: $(PROGRAMS64) $(TOOLS)
 
 # Per-architecture assembler flags.
 $(LIBTEST_OBJS): NASMFLAGS += -I tests/lib/
-$(PROGRAM64_OBJS) $(LIB64_OBJS) $(TOOL_OBJS) $(LSEEK_FAULT_OBJ): NASMFLAGS := $(NASMFLAGS64)
+$(PROGRAM64_OBJS) $(LIB64_OBJS) $(TOOL_OBJS) $(LSEEK_FAULT_OBJ) $(READ_FAULT_OBJ): NASMFLAGS := $(NASMFLAGS64)
 $(LIBTEST64_OBJS): NASMFLAGS := $(NASMFLAGS64) -I tests/lib64/
 $(BUILD)/tests/tools/elfinspect/pread_short.o: NASMFLAGS := $(NASMFLAGS64) -DFAULT_SHORT
 $(BUILD)/tests/tools/elfinspect/pread_eio.o: NASMFLAGS := $(NASMFLAGS64) -DFAULT_EIO
@@ -161,6 +178,9 @@ $(TOOLS): $(BUILD)/tools/%: $(BUILD)/tools/%.o $(LIB64_ARCHIVE)
 $(HEXDUMP_LSEEK_FAULT): $(BUILD)/tools/hexdump.o $(LSEEK_FAULT_OBJ) $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) --wrap=asm64_sys_lseek -o $@ $^
 
+$(HEXDUMP_READ_EOF): $(BUILD)/tools/hexdump.o $(READ_FAULT_OBJ) $(LIB64_ARCHIVE)
+	$(LD) $(LDFLAGS64) --wrap=asm64_read -o $@ $^
+
 $(ELFINSPECT_FAULT): $(BUILD)/tests/tools/elfinspect-pread-%: $(BUILD)/tools/elfinspect.o \
                      $(BUILD)/tests/tools/elfinspect/pread_%.o $(LIB64_ARCHIVE)
 	$(LD) $(LDFLAGS64) --wrap=asm64_pread_full -o $@ $^
@@ -186,7 +206,7 @@ progtest64: all64
 libtest64: $(LIBTESTS64)
 	tests/run-lib.sh $(LIBTESTS64)
 
-tooltest: $(TOOLS) $(HEXDUMP_LSEEK_FAULT) $(ELFINSPECT_FAULT)
+tooltest: $(TOOLTEST_DEPS)
 	TEST_CASES='tests/tools/*.sh' tests/run.sh $(BUILD)
 
 elfcheck: all
